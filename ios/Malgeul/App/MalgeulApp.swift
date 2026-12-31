@@ -16,6 +16,8 @@ final class Router: ObservableObject {
     @Published var startRecordingRequest = false
     /// 로그인 화면 (로그인 안 했으면 앱을 열 때 띄움)
     @Published var showLogin = false
+    /// 하루 기록 화면 (회의 노트와 분리)
+    @Published var showDayLog = false
     /// 스크린샷용(DEBUG): 상세 화면에서 채팅·문서 바로 열기
     var debugOpenChat = false
     var debugOpenDoc = false
@@ -42,6 +44,7 @@ enum DebugRoute {
         case "doc": r.meetingID = 5; r.debugOpenDoc = true
         case "record": break // RootView의 캡처 전용 경로에서 실제 녹음 화면을 표시
         case "settings": r.tab = .settings
+        case "day": r.showDayLog = true
         case "login": AppConfig.shared.signOut(); r.showLogin = true
         case "uploadtest":
             // 조각 업로드 시험: 1분짜리 wav(약 2.8MB)를 만들어 올림 → 압축 → 가짜 서버의 작은 조각(100KB)으로 여러 번 전송
@@ -90,12 +93,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             InterruptionNotificationManager.shared.install()
             Recorder.shared.recoverUnfinishedRecording()
             LiveRecording.shared.cleanUpLeftovers(recording: Recorder.shared.isActive)
+            _ = DayLogStore.shared   // 비정상 종료로 남은 하루 기록 조각 정리
         }
         return true
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
-        MainActor.assumeIsolated { Recorder.shared.appWillTerminate() }
+        MainActor.assumeIsolated {
+            Recorder.shared.appWillTerminate()
+            DayRecorder.shared.appWillTerminate()
+        }
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
@@ -239,6 +246,10 @@ struct RootView: View {
             .onChange(of: scenePhase) { _, phase in
                 // 앱으로 돌아오면 목록을 새로 받음 (다른 기기·웹에서 바뀐 내용 반영)
                 guard phase == .active else { return }
+                #if os(iOS)
+                // 하루 기록: 켜져 있고 녹음 시간이면 이어서 기록
+                Task { await DayRecorder.shared.reconcile(foreground: true); DayJobQueue.shared.start() }
+                #endif
                 recordings.reload()
                 Task {
                     if config.isConfigured { await store.refresh() }
@@ -275,6 +286,9 @@ struct RootView: View {
             .sheet(isPresented: Binding(get: { router.tab == .settings }, set: { if !$0 { router.tab = .meetings } })) {
                 SettingsView()
             }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $router.showDayLog) { DayLogView() }
+            #endif
     }
 }
 

@@ -41,6 +41,13 @@
 				Core/RecordingSelfTest.swift,
 				Core/WatchLink.swift,
 				Views/LivePreviewView.swift,
+				DayLog/DayJobQueue.swift,
+				DayLog/DayLogPolicy.swift,
+				DayLog/DayLogSettingsView.swift,
+				DayLog/DayLogStore.swift,
+				DayLog/DayLogView.swift,
+				DayLog/DayRecorder.swift,
+				DayLog/DaySensors.swift,
 			);
 			target = 1A00000000000000000000AA /* MalgeulMac */;
 		};

@@ -209,6 +209,10 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
                 if let error = LiveRecording.shared.lastStartError { stage += " (\(error))" }
                 return LiveRecording.shared.isVisible
             }, activateRecording: {
+                #if os(iOS)
+                // 하루 기록이 켜져 있으면 마이크를 넘겨받음 (하루 기록은 회의 동안 자동으로 쉼)
+                DayRecorder.shared.meetingWillStart()
+                #endif
                 stage = "오디오 설정"
                 // 백그라운드에서 다른 앱 오디오를 끊으려 하지 않는다. 무음 재생·상시 마이크 점유는 하지 않음.
                 try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])
@@ -242,7 +246,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
                 print("[RecordingStart] active appState=\(UIApplication.shared.applicationState.rawValue) live=\(LiveRecording.shared.isVisible) mix=\(session.categoryOptions.contains(.mixWithOthers))")
             }, cleanup: {
                 LiveRecording.shared.end()
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
+                Self.releaseSession()
             })
         } catch {
             let detail = error as NSError
@@ -309,7 +313,7 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         state = .idle
         interrupted = false
         if unexpected { LiveRecording.shared.endAsStopped(elapsed: dur) } else { LiveRecording.shared.end() }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Self.releaseSession()
         let f = DateFormatter()
         f.locale = Locale(identifier: "ko_KR")
         f.dateFormat = "M월 d일 HH:mm"
@@ -334,6 +338,17 @@ final class Recorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         state = .idle
         interrupted = false
         LiveRecording.shared.end()
+        Self.releaseSession()
+    }
+
+    /// 회의 녹음이 끝남: 하루 기록이 마이크를 쓰고 있었으면 세션을 끄지 않고 돌려줌
+    private static func releaseSession() {
+        #if os(iOS)
+        if DayRecorder.shared.holdsSession {
+            DayRecorder.shared.meetingDidEnd()
+            return
+        }
+        #endif
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 

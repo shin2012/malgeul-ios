@@ -8,6 +8,13 @@ struct MalgeulAppShortcutsProvider: AppShortcutsProvider {
             "\(.applicationName) 녹음 토글",
             "\(.applicationName) 녹음 시작 또는 종료"
         ], shortTitle: "녹음 시작·종료", systemImageName: "mic.fill")
+        AppShortcut(intent: DayHighlightIntent(), phrases: [
+            "\(.applicationName) 중요 표시",
+            "\(.applicationName) 하루 기록 중요 표시"
+        ], shortTitle: "하루 기록 중요 표시", systemImageName: "star.fill")
+        AppShortcut(intent: DayPauseIntent(), phrases: [
+            "\(.applicationName) 하루 기록 쉬기"
+        ], shortTitle: "하루 기록 쉬기", systemImageName: "pause.fill")
     }
 }
 

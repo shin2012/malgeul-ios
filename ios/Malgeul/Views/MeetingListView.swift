@@ -387,6 +387,12 @@ struct MeetingListView: View {
             Button { router.tab = .settings } label: { Image(systemName: "gearshape") }
                 .accessibilityLabel("설정")
         }
+        #if os(iOS)
+        ToolbarItem(placement: .barLeading) {
+            Button { router.showDayLog = true } label: { Image(systemName: "sun.max") }
+                .accessibilityLabel("하루")
+        }
+        #endif
         if config.isConfigured {
             if !selecting {
                 ToolbarItem(placement: .barTrailing) {

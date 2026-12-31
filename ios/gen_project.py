@@ -24,7 +24,10 @@ def _current_version() -> str:
 
 VERSION = _current_version()
 MAC_EXCLUDE = ["Core/LiveRecording.swift", "Core/MalgeulAppShortcutsProvider.swift", "Core/RecordingSelfTest.swift",
-               "Core/WatchLink.swift", "Views/LivePreviewView.swift"]
+               "Core/WatchLink.swift", "Views/LivePreviewView.swift",
+               # 하루 기록은 아이폰 전용
+               "DayLog/DayJobQueue.swift", "DayLog/DayLogPolicy.swift", "DayLog/DayLogSettingsView.swift", "DayLog/DayLogStore.swift",
+               "DayLog/DayLogView.swift", "DayLog/DayRecorder.swift", "DayLog/DaySensors.swift"]
 MAC_EXCLUDE_LINES = "".join(f"\t\t\t\t{f},\n" for f in MAC_EXCLUDE)
 
 common_target = lambda extra: "\n".join(f"\t\t\t\t{k} = {v};" for k, v in extra.items())

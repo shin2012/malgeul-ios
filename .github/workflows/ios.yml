@@ -35,6 +35,8 @@ jobs:
         run: bash ios/DeletionTests/run.sh
       - name: 녹음 정책 시험
         run: bash ios/RecordingTests/run.sh
+      - name: 하루 기록 로직 시험
+        run: bash ios/DayLogTests/run.sh
       - name: 빌드 (시뮬레이터, 서명 없음)
         working-directory: ios
         run: |

@@ -15,6 +15,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSMotionUsageDescription</key>
+	<string>하루 기록에서 잠·운전 중인지 알아 녹음을 자동으로 쉬는 데 써요. 움직임 정보는 이 아이폰 밖으로 나가지 않아요.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>
