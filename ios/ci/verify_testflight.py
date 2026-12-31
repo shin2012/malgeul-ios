@@ -28,7 +28,10 @@ build_number = os.environ['GITHUB_RUN_NUMBER']
 deadline = time.monotonic() + 1200
 while True:
     builds = api(query('builds', {'filter[app]': app_id, 'filter[version]': build_number, 'include': 'preReleaseVersion'}))
-    build = next((b for b in builds['data'] if b['attributes']['version'] == build_number), None)
+    # 같은 실행 번호로 Mac 빌드도 올라가므로 아이폰(IOS) 빌드만 고른다
+    ios_pre = {i['id'] for i in builds.get('included', []) if i['type'] == 'preReleaseVersions' and i['attributes'].get('platform') == 'IOS'}
+    build = next((b for b in builds['data'] if b['attributes']['version'] == build_number
+                  and (b.get('relationships', {}).get('preReleaseVersion', {}).get('data') or {}).get('id') in ios_pre), None)
     state = build['attributes']['processingState'] if build else 'NOT_VISIBLE'
     print('ASC', build_number, state, flush=True)
     if state == 'VALID': break

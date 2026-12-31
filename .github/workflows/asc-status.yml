@@ -1,0 +1,34 @@
+name: TestFlight 상태
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - run: pip install -q pyjwt cryptography requests
+      - name: 최근 빌드 (플랫폼별)
+        shell: python
+        run: |
+          import os, time, jwt, requests
+          tok = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600,
+                            "aud": "appstoreconnect-v1"}, os.environ["ASC_KEY_P8"], algorithm="ES256",
+                           headers={"kid": os.environ["ASC_KEY_ID"]})
+          H = {"Authorization": f"Bearer {tok}"}
+          A = "https://api.appstoreconnect.apple.com/v1"
+          app = requests.get(f"{A}/apps", headers=H, params={"filter[bundleId]": "kr.b-612.malgeul"}).json()["data"][0]
+          r = requests.get(f"{A}/builds", headers=H, params={"filter[app]": app["id"], "sort": "-uploadedDate", "limit": 6,
+                                                             "include": "buildBetaDetail,preReleaseVersion"}).json()
+          inc = {(d["type"], d["id"]): d["attributes"] for d in r.get("included", [])}
+          for b in r["data"]:
+              a = b["attributes"]; rel = b["relationships"]
+              pre = inc.get(("preReleaseVersions", (rel["preReleaseVersion"]["data"] or {}).get("id")), {})
+              bd = inc.get(("buildBetaDetails", rel["buildBetaDetail"]["data"]["id"]), {})
+              print(pre.get("platform"), pre.get("version"), a["version"], a["uploadedDate"], a["processingState"],
+                    "| internal:", bd.get("internalBuildState"))
