@@ -240,6 +240,7 @@ struct DayLogView: View {
                 Divider().overlay(Color.mgLine)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.mgLine, lineWidth: 1))
     }
