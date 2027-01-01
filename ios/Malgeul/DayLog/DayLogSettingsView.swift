@@ -17,6 +17,7 @@ struct DayLogSettingsView: View {
                 recordingSection
                 processingSection
                 sensorSection
+                voicesSection
                 retentionSection
                 dataSection
             }
@@ -29,7 +30,7 @@ struct DayLogSettingsView: View {
                 Button("모두 삭제", role: .destructive) { store.deleteAll(except: nil) }
                 Button("취소", role: .cancel) {}
             } message: {
-                Text("하루 기록의 녹음 파일과 타임라인을 모두 지워요. 회의 녹음은 지우지 않아요. 지금 기록 중인 조각도 지워져요.")
+                Text("하루 기록의 녹음 파일·대본·타임라인을 모두 지워요. 이름 붙인 목소리 목록과 설정은 남아요. 회의 녹음은 지우지 않아요.")
             }
             .onChange(of: store.settings) { _, _ in
                 DayJobQueue.shared.refresh()
@@ -100,7 +101,7 @@ struct DayLogSettingsView: View {
             Toggle("기기가 뜨거우면 멈춤", isOn: $store.settings.gate.stopWhenHot)
             Toggle("저전력 모드면 멈춤", isOn: $store.settings.gate.stopOnLowPower)
         } header: { Text("무거운 작업 조건") } footer: {
-            Text("녹음은 늘 가볍게 하고, 받아쓰기·요약은 이 조건일 때만 폰 안에서 해요. (받아쓰기는 다음 업데이트에서 연결)")
+            Text("녹음은 늘 가볍게 하고, 받아쓰기·요약은 이 조건일 때만 폰 안에서 해요. 하루 화면의 ‘지금 바로 처리’로 조건과 상관없이 바로 돌릴 수도 있어요.")
         }
     }
 
@@ -139,6 +140,30 @@ struct DayLogSettingsView: View {
         }
     }
 
+    // MARK: 목소리
+
+    private var voicesSection: some View {
+        Section {
+            if store.people.isEmpty {
+                Text("아직 없어요").foregroundStyle(.secondary)
+            }
+            ForEach(store.people) { p in
+                HStack {
+                    Text(p.name)
+                    if p.isMe { Text("나").font(.caption).foregroundStyle(Color.accentMalgeul) }
+                    Spacer()
+                    Text("목소리 \(p.samples.count)개").font(.caption).foregroundStyle(.secondary)
+                }
+                .swipeActions {
+                    Button("삭제", role: .destructive) { store.deletePerson(p) }
+                    if !p.isMe { Button("나로 지정") { store.setMe(p) } }
+                }
+            }
+        } header: { Text("이름 붙인 목소리") } footer: {
+            Text("대본에서 화자를 눌러 ‘나’나 이름을 붙이면 그 목소리를 이 아이폰에만 기억해 두고, 다음 조각부터 자동으로 ‘(추정)’을 붙여요. 회의 노트의 목소리 자료와는 따로예요. 왼쪽으로 밀어 삭제.")
+        }
+    }
+
     // MARK: 보관
 
     private var retentionSection: some View {
@@ -154,7 +179,7 @@ struct DayLogSettingsView: View {
             }
             LabeledContent("지금 사용", value: ByteCountFormatter.string(fromByteCount: store.totalBytes, countStyle: .file))
         } header: { Text("보관") } footer: {
-            Text("보관 기간은 받아쓰기가 끝난 때부터 세요. 받아쓰기 전 녹음은 지우지 않아요. 상한을 넘으면 처리 끝난 오래된 녹음부터 지워요.")
+            Text("보관 기간은 받아쓰기가 끝난 때부터 세요. 기간이 지나면 소리만 지우고 대본은 남겨요. 받아쓰기 전 녹음은 지우지 않아요. 상한을 넘으면 처리 끝난 오래된 녹음부터 지워요.")
         }
     }
 

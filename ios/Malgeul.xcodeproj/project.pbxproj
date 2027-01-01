@@ -48,6 +48,8 @@
 				DayLog/DayLogView.swift,
 				DayLog/DayRecorder.swift,
 				DayLog/DaySensors.swift,
+				DayLog/DayTranscript.swift,
+				DayLog/DayChunkDetailView.swift,
 			);
 			target = 1A00000000000000000000AA /* MalgeulMac */;
 		};

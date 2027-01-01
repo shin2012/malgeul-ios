@@ -11,15 +11,21 @@ struct DayLogView: View {
     @StateObject private var player = DayPlayer.shared
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var showSettings = false
+    @State private var query = ""
+    @State private var open: DayOpenTarget?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    statusCard
-                    queueCard
-                    dayPicker
-                    timeline
+                    if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        searchResults
+                    } else {
+                        statusCard
+                        queueCard
+                        dayPicker
+                        timeline
+                    }
                     Text("하루 기록은 이 아이폰에만 저장돼요. 서버·아이클라우드로 보내지 않아요.")
                         .font(.system(size: 12.5)).foregroundStyle(Color.mgFg3)
                         .frame(maxWidth: .infinity).padding(.top, 8)
@@ -40,7 +46,15 @@ struct DayLogView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { DayLogSettingsView() }
+            .sheet(item: $open) { o in DayChunkDetailView(chunkID: o.chunkID, focusLine: o.line) }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "하루 기록 대본 검색")
             .task {
+                #if DEBUG
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("daydetail") { open = DayOpenTarget(chunkID: "demo-1000.m4a", line: 1) }
+                if args.contains("daysearch") { query = "자료" }
+                if args.contains("daydemo") || args.contains("daydetail") || args.contains("daysearch") { return }
+                #endif
                 queue.start()
                 await rec.reconcile(foreground: true)
             }
@@ -159,24 +173,70 @@ struct DayLogView: View {
 
     private var queueCard: some View {
         let pending = store.pending
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("받아쓰기 대기").font(.system(size: 15, weight: .semibold))
+                Text("폰 받아쓰기").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Text("저장 \(ByteCountFormatter.string(fromByteCount: store.totalBytes, countStyle: .file))")
                     .font(.system(size: 13)).foregroundStyle(Color.mgFg3)
             }
+            if let id = queue.runningID {
+                let c = store.chunk(id)
+                Text("\(c.map { DayLogView.time($0.startedAt) } ?? "") 조각 \(queue.stage ?? "처리") 중 · \(Int(queue.progress * 100))%")
+                    .font(.system(size: 13.5)).foregroundStyle(Color.mgFg2)
+                ProgressView(value: queue.progress).tint(Color.accentMalgeul)
+            }
             Text(pending.isEmpty ? "대기 중인 조각이 없어요."
-                 : "\(pending.count)조각 (\(Fmt.durationKo(Int(queue.pendingSeconds)))) · \(gateText)")
+                 : "대기 \(pending.count)조각 (\(Fmt.durationKo(Int(queue.pendingSeconds)))) · \(queue.runningID != nil ? (queue.manual ? "지금 바로 처리 중" : "처리 중") : gateText)")
                 .font(.system(size: 13.5)).foregroundStyle(Color.mgFg2)
-            Text("폰 받아쓰기·요약은 다음 업데이트에서 연결돼요. 그때까지 녹음은 지우지 않고 보관해요.")
+            if let e = queue.lastError {
+                Text(e).font(.system(size: 12.5)).foregroundStyle(Color.mgDanger)
+            }
+            if !pending.isEmpty {
+                if queue.runningID != nil {
+                    Button("멈추기") { queue.stopNow() }.buttonStyle(WebButtonStyle(kind: .ghost))
+                } else {
+                    Button { queue.runNow() } label: { Label("지금 바로 처리", systemImage: "waveform") }
+                        .buttonStyle(WebButtonStyle(kind: .ghost))
+                }
+            }
+            Text("받아쓰기는 이 아이폰 안에서만 해요. 처음 한 번 애플 한국어 음성 모델과 화자 구분 모델을 내려받아요.")
                 .font(.system(size: 12)).foregroundStyle(Color.mgFg3)
             if store.overCapWarning {
-                Text("저장 공간 상한을 넘었어요. 처리 전 조각은 지우지 않으니 설정에서 상한을 늘리거나 충전해 주세요.")
+                Text("저장 공간 상한을 넘었어요. 받아쓰기 전 조각은 지우지 않으니 충전해서 처리하거나 설정에서 상한을 늘려 주세요.")
                     .font(.system(size: 12.5)).foregroundStyle(Color.mgDanger)
             }
         }
         .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.mgLine, lineWidth: 1))
+    }
+
+    // MARK: 검색
+
+    private var searchResults: some View {
+        let hits = store.search(query)
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(hits.isEmpty ? "찾은 대본이 없어요." : "\(hits.count)곳\(hits.count >= 200 ? " 이상" : "")")
+                .font(.system(size: 13)).foregroundStyle(Color.mgFg3).padding(14)
+            ForEach(Array(hits.enumerated()), id: \.offset) { _, h in
+                if let c = store.chunk(h.chunkID), let t = store.transcript(h.chunkID), h.line < t.lines.count {
+                    Button { open = DayOpenTarget(chunkID: h.chunkID, line: h.line) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(DayLogView.dayLabel(c.startedAt)) \(DayLogView.time(c.startedAt.addingTimeInterval(t.lines[h.line].start))) · \(t.display(t.lines[h.line].speaker))")
+                                .font(.system(size: 12.5)).foregroundStyle(Color.mgFg3)
+                            Text(h.text).font(.system(size: 14.5)).foregroundStyle(Color.mgFg).multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Divider().overlay(Color.mgLine)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.mgLine, lineWidth: 1))
     }
@@ -246,27 +306,48 @@ struct DayLogView: View {
     }
 
     private func chunkRow(_ c: DayChunk) -> some View {
-        HStack(spacing: 12) {
+        let t = store.transcript(c.id)
+        return HStack(alignment: .top, spacing: 12) {
             Button { player.toggle(c) } label: {
                 Image(systemName: player.playingID == c.id ? "stop.fill" : "play.fill")
-                    .font(.system(size: 13)).foregroundStyle(Color.accentMalgeul)
+                    .font(.system(size: 13)).foregroundStyle(c.hasAudio ? Color.accentMalgeul : Color.mgFg4)
                     .frame(width: 34, height: 34).background(Circle().fill(Color.mgAccentWeak))
             }
             .buttonStyle(.plain)
-            .disabled(c.endedAt == nil)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("\(Self.time(c.startedAt))–\(c.endedAt.map(Self.time) ?? "지금")")
-                        .font(.system(size: 15, weight: .medium)).foregroundStyle(Color.mgFg)
-                    if c.highlighted { Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.accentMalgeul) }
-                    if c.endedAt == nil { Pill(text: "기록 중") }
+            .disabled(c.endedAt == nil || !c.hasAudio)
+            .accessibilityLabel(player.playingID == c.id ? "멈추기" : "듣기")
+            Button { if c.endedAt != nil { open = DayOpenTarget(chunkID: c.id, line: nil) } } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text("\(Self.time(c.startedAt))–\(c.endedAt.map(Self.time) ?? "지금")")
+                            .font(.system(size: 15, weight: .medium)).foregroundStyle(Color.mgFg)
+                        if c.highlighted { Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.accentMalgeul) }
+                        if c.endedAt == nil { Pill(text: "기록 중") }
+                        if queue.runningID == c.id { Pill(text: "받아쓰는 중") }
+                    }
+                    Text(chunkSubtitle(c, t)).font(.system(size: 12.5)).foregroundStyle(Color.mgFg3)
+                    if let t, !t.lines.isEmpty {
+                        Text(DayTranscriptLogic.preview(t)).font(.system(size: 13.5)).foregroundStyle(Color.mgFg2)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                    }
                 }
-                Text("\(Fmt.durationKo(Int(c.duration))) · 말소리 \(Fmt.durationKo(Int(c.speechSeconds)))\(c.processedAt == nil ? " · 받아쓰기 전" : "")")
-                    .font(.system(size: 12.5)).foregroundStyle(Color.mgFg3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Spacer()
+            .buttonStyle(.plain)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private func chunkSubtitle(_ c: DayChunk, _ t: DayTranscript?) -> String {
+        var parts = [Fmt.durationKo(Int(c.duration)), "말소리 \(Fmt.durationKo(Int(c.speechSeconds)))"]
+        if let t {
+            if let s = t.skipped { parts.append(s) } else { parts.append("\(t.lines.count)줄") }
+        } else if c.endedAt != nil {
+            parts.append("받아쓰기 전")
+        }
+        if !c.hasAudio { parts.append("소리 지움") }
+        return parts.joined(separator: " · ")
     }
 
     private func eventRow(_ e: DayEvent) -> some View {
@@ -319,6 +400,12 @@ struct DayLogView: View {
         case .failed: "멈춤" + (e.note.map { " · \($0)" } ?? "")
         }
     }
+}
+
+struct DayOpenTarget: Identifiable {
+    var chunkID: String
+    var line: Int?
+    var id: String { chunkID + "#" + String(line ?? -1) }
 }
 
 private struct LevelBar: View {

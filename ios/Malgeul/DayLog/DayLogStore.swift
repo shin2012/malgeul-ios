@@ -10,8 +10,11 @@ struct DayChunk: Codable, Identifiable, Equatable {
     var speechSeconds: Double = 0
     var processedAt: Date?
     var highlighted = false
+    /// 보관 기간이 지나 원본 소리를 지움 (대본은 남음)
+    var audioGone: Bool?
 
     var duration: TimeInterval { (endedAt ?? .now).timeIntervalSince(startedAt) }
+    var hasAudio: Bool { audioGone != true }
 }
 
 /// 타임라인 표시 (시작·멈춤·쉬기·중요 표시 등)
@@ -46,6 +49,10 @@ final class DayLogStore: ObservableObject {
     @Published private(set) var events: [DayEvent] = []
     @Published var settings: DayLogSettings { didSet { if settings != oldValue { saveSettings() } } }
     @Published private(set) var overCapWarning = false
+    /// 받아쓰기 결과 (조각 id → 대본). 처음 필요할 때 읽음
+    @Published private(set) var transcripts: [String: DayTranscript] = [:]
+    /// 이름 붙인 사람 (하루 기록 전용 — 회의 노트의 목소리 자료와 공유하지 않음)
+    @Published private(set) var people: [DayPerson] = []
 
     nonisolated static var root: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -66,6 +73,13 @@ final class DayLogStore: ObservableObject {
                                                  attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         return a
     }
+    nonisolated static var textDir: URL {
+        let a = root.appending(path: "text", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: a, withIntermediateDirectories: true,
+                                                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        return a
+    }
+    private static var peopleFile: URL { root.appending(path: "people.json") }
     private static var indexFile: URL { root.appending(path: "index.json") }
     private static var settingsFile: URL { root.appending(path: "settings.json") }
 
@@ -73,7 +87,9 @@ final class DayLogStore: ObservableObject {
 
     private init() {
         settings = (try? Data(contentsOf: Self.settingsFile)).flatMap { try? JSONDecoder().decode(DayLogSettings.self, from: $0) } ?? DayLogSettings()
+        people = (try? Data(contentsOf: Self.peopleFile)).flatMap { try? JSONDecoder().decode([DayPerson].self, from: $0) } ?? []
         load()
+        loadTranscripts()
     }
 
     func url(for c: DayChunk) -> URL { Self.audioDir.appending(path: c.id) }
@@ -87,7 +103,13 @@ final class DayLogStore: ObservableObject {
         list = list.compactMap { c in
             var c = c
             let u = Self.audioDir.appending(path: c.id)
-            guard fm.fileExists(atPath: u.path) else { return nil }
+            guard fm.fileExists(atPath: u.path) else {
+                // 소리는 지워졌어도 대본이 있으면 남김
+                guard c.processedAt != nil, fm.fileExists(atPath: Self.textURL(c.id).path) else { return nil }
+                c.audioGone = true
+                c.bytes = 0
+                return c
+            }
             if c.endedAt == nil {
                 c.endedAt = (try? fm.attributesOfItem(atPath: u.path)[.modificationDate] as? Date) ?? c.startedAt
             }
@@ -141,9 +163,124 @@ final class DayLogStore: ObservableObject {
     func remove(_ id: String) {
         guard let i = chunks.firstIndex(where: { $0.id == id }) else { return }
         try? FileManager.default.removeItem(at: url(for: chunks[i]))
+        try? FileManager.default.removeItem(at: Self.textURL(id))
+        transcripts[id] = nil
         chunks.remove(at: i)
         save()
     }
+
+    /// 보관 기간이 지난 원본 소리만 지움 (대본·타임라인은 남김). 받아쓰기 전 조각은 지우지 않음
+    func removeAudio(_ id: String) {
+        guard let i = chunks.firstIndex(where: { $0.id == id }), chunks[i].processedAt != nil else { return }
+        try? FileManager.default.removeItem(at: url(for: chunks[i]))
+        if transcripts[id] == nil { chunks.remove(at: i) } else { chunks[i].audioGone = true; chunks[i].bytes = 0 }
+        save()
+    }
+
+    // MARK: 대본
+
+    nonisolated static func textURL(_ id: String) -> URL { textDir.appending(path: id + ".json") }
+
+    private func loadTranscripts() {
+        var out: [String: DayTranscript] = [:]
+        let dec = JSONDecoder()
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: Self.textDir.path)) ?? [] where f.hasSuffix(".json") {
+            if let d = try? Data(contentsOf: Self.textDir.appending(path: f)), let t = try? dec.decode(DayTranscript.self, from: d) {
+                out[t.chunkID] = t
+            }
+        }
+        transcripts = out
+    }
+
+    func transcript(_ id: String) -> DayTranscript? { transcripts[id] }
+
+    func saveTranscript(_ t: DayTranscript) {
+        transcripts[t.chunkID] = t
+        if let d = try? JSONEncoder().encode(t) {
+            try? d.write(to: Self.textURL(t.chunkID), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    private func savePeople() {
+        if let d = try? JSONEncoder().encode(people) {
+            try? d.write(to: Self.peopleFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    /// 대본의 화자에 이름 붙이기 → 그 목소리를 저장하고 다른 조각의 추정 이름을 다시 계산
+    func assign(chunk id: String, label: String, name: String, isMe: Bool) {
+        guard let t = transcripts[id] else { return }
+        let (nt, np) = DayTranscriptLogic.assign(t, label: label, name: name, isMe: isMe, people: people)
+        people = np
+        savePeople()
+        saveTranscript(nt)
+        refreshAllEstimates(except: id)
+    }
+
+    /// 이름 지우기 (그 라벨만 — 사람 목록의 목소리는 유지)
+    func unassign(chunk id: String, label: String) {
+        guard var t = transcripts[id] else { return }
+        t.names[label] = nil
+        t.estimated.removeAll { $0 == label }
+        saveTranscript(DayTranscriptLogic.refreshEstimates(t, people: people))
+    }
+
+    func deletePerson(_ p: DayPerson) {
+        people.removeAll { $0.id == p.id }
+        savePeople()
+        refreshAllEstimates(except: nil)
+    }
+
+    func setMe(_ p: DayPerson) {
+        for i in people.indices { people[i].isMe = people[i].id == p.id }
+        savePeople()
+    }
+
+    private func refreshAllEstimates(except: String?) {
+        for (id, t) in transcripts where id != except && !t.embeddings.isEmpty {
+            let r = DayTranscriptLogic.refreshEstimates(t, people: people)
+            if r != t { saveTranscript(r) }
+        }
+    }
+
+    func search(_ q: String) -> [DaySearchHit] {
+        let order = Dictionary(uniqueKeysWithValues: chunks.map { ($0.id, $0.startedAt) })
+        let list = transcripts.values.filter { order[$0.chunkID] != nil }.sorted { order[$0.chunkID]! > order[$1.chunkID]! }
+        return DayTranscriptLogic.search(q, in: list)
+    }
+
+    func chunk(_ id: String) -> DayChunk? { chunks.first { $0.id == id } }
+
+    #if DEBUG
+    /// 화면 점검용 예시 (중립적인 가상 내용, 저장하지 않음)
+    func seedDemo() {
+        let cal = Calendar.current
+        let base = cal.date(bySettingHour: 10, minute: 0, second: 0, of: .now) ?? .now
+        let demo: [(String, [(String, String, Double)])] = [
+            ("demo-1000.m4a", [("Speaker A", "오늘 오전에 자료 정리부터 같이 볼까요?", 12), ("Speaker B", "네, 표는 어제 거의 다 만들어 뒀어요.", 18),
+                               ("Speaker A", "좋아요. 그럼 점심 전에 한 번 더 맞춰 보죠.", 25), ("Speaker B", "발표는 목요일 오후 두 시로 잡을게요.", 40)]),
+            ("demo-1030.m4a", [("Speaker A", "아까 말한 자료 파일 이름 바꿔서 올려 주세요.", 60)]),
+            ("demo-1100.m4a", []),
+        ]
+        chunks = []; transcripts = [:]
+        people = [DayPerson(name: "나", isMe: true, samples: [[1, 0]])]
+        for (i, d) in demo.enumerated() {
+            let st = base.addingTimeInterval(Double(i) * 1800)
+            chunks.append(DayChunk(id: d.0, startedAt: st, endedAt: st.addingTimeInterval(1800), bytes: 7_000_000,
+                                   speechSeconds: d.1.isEmpty ? 0 : 420, processedAt: .now, highlighted: i == 0))
+            let lines = d.1.map { DayLine(speaker: $0.0, text: $0.1, start: $0.2, end: $0.2 + 4) }
+            transcripts[d.0] = DayTranscript(chunkID: d.0, engine: "demo", lines: lines,
+                                             names: i == 0 ? ["Speaker A": "나", "Speaker B": "김OO"] : ["Speaker A": "나"],
+                                             estimated: i == 0 ? ["Speaker B"] : ["Speaker A"], createdAt: .now,
+                                             skipped: d.1.isEmpty ? "말소리 없음" : nil)
+        }
+        chunks.append(DayChunk(id: "demo-1130.m4a", startedAt: base.addingTimeInterval(5400), endedAt: base.addingTimeInterval(7200),
+                               bytes: 7_000_000, speechSeconds: 300))
+        events = [DayEvent(at: base.addingTimeInterval(-60), kind: .start),
+                  DayEvent(at: base.addingTimeInterval(4000), kind: .pause, reason: .quiet),
+                  DayEvent(at: base.addingTimeInterval(4300), kind: .resume, reason: .quiet)]
+    }
+    #endif
 
     /// 중요 표시: 앞 3분 ~ 뒤 2분에 걸친 조각
     func highlight(at t: Date) {
@@ -174,16 +311,16 @@ final class DayLogStore: ObservableObject {
     }
 
     var pending: [DayChunk] { chunks.filter { $0.endedAt != nil && $0.processedAt == nil } }
-    var totalBytes: Int64 { chunks.reduce(0) { $0 + $1.bytes } }
+    var totalBytes: Int64 { chunks.reduce(0) { $0 + ($1.hasAudio ? $1.bytes : 0) } }
 
     // MARK: 보관
 
     func applyRetention(now: Date = .now) {
-        let items = chunks.filter { $0.endedAt != nil }.map {
+        let items = chunks.filter { $0.endedAt != nil && $0.hasAudio }.map {
             RetentionItem(id: $0.id, processedAt: $0.processedAt, bytes: $0.bytes, highlighted: $0.highlighted, startedAt: $0.startedAt)
         }
         let plan = RetentionPolicy.plan(items, settings: settings.retention, now: now)
-        for id in plan.delete { remove(id) }
+        for id in plan.delete { removeAudio(id) }
         overCapWarning = plan.overCapUnprocessed
     }
 
@@ -192,6 +329,10 @@ final class DayLogStore: ObservableObject {
         for c in chunks where c.id != activeID { try? FileManager.default.removeItem(at: url(for: c)) }
         chunks.removeAll { $0.id != activeID }
         events.removeAll()
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: Self.textDir.path)) ?? [] {
+            try? FileManager.default.removeItem(at: Self.textDir.appending(path: f))
+        }
+        transcripts = [:]
         save()
     }
 }

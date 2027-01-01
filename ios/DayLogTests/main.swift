@@ -97,5 +97,39 @@ rs.capBytes = 50
 let over = RetentionPolicy.plan(items, settings: rs, now: now)
 check(over.overCapUnprocessed && !over.delete.contains("p"), "처리 전 조각은 상한 넘어도 안 지우고 경고")
 
+// 대본 (2단계)
+let cs = d("2027-01-04 10:00"), ce = d("2027-01-04 10:30")
+let mr = DayTranscriptLogic.mediaRanges(marks: [(d("2027-01-04 09:50"), true), (d("2027-01-04 10:05"), false),
+                                                (d("2027-01-04 10:20"), true)], chunkStart: cs, chunkEnd: ce)
+check(mr.count == 2 && mr[0] == (0, 300) && mr[1] == (1200, 1800), "영상 구간: 조각 전부터 켜짐 → 0~5분, 끝까지 켜짐 → 20~30분")
+let ls = [DayLine(speaker: "Speaker A", text: "안녕", start: 10, end: 12),
+          DayLine(speaker: "Speaker A", text: "회의 얘기", start: 400, end: 410),
+          DayLine(speaker: "Speaker B", text: "드라마 대사", start: 1300, end: 1305)]
+let dm = DayTranscriptLogic.dropMedia(ls, media: mr)
+check(dm.kept.map(\.text) == ["회의 얘기"] && dm.dropped == 2, "영상·음악 구간 줄은 받아쓰기에서 뺌")
+
+let me = [Float]([1, 0, 0, 0]), kim = [Float]([0, 1, 0, 0]), near = [Float]([0.95, 0.1, 0, 0])
+var t = DayTranscript(chunkID: "c1", engine: "t", lines: [ls[0], DayLine(speaker: "Speaker B", text: "네 알겠습니다", start: 20, end: 22)],
+                      embeddings: ["Speaker A": near, "Speaker B": kim], createdAt: cs)
+check(t.display("Speaker B") == "화자 B", "이름 없으면 화자 B")
+var people: [DayPerson] = []
+(t, people) = DayTranscriptLogic.assign(t, label: "Speaker A", name: "나", isMe: true, people: people)
+check(t.names["Speaker A"] == "나" && t.estimated.isEmpty && people.count == 1 && people[0].isMe, "이름 붙이기 → 사람 목록에 목소리 저장")
+(t, people) = DayTranscriptLogic.assign(t, label: "Speaker B", name: "김OO", isMe: false, people: people)
+let t2 = DayTranscript(chunkID: "c2", engine: "t", lines: [], embeddings: ["Speaker A": kim, "Speaker B": me, "Speaker C": [0.6, 0.6, 0.5, 0]], createdAt: ce)
+let r2 = DayTranscriptLogic.refreshEstimates(t2, people: people)
+check(r2.names["Speaker A"] == "김OO" && r2.names["Speaker B"] == "나" && r2.names["Speaker C"] == nil, "다른 조각에서 목소리로 자동 추정 (애매한 사람은 비워 둠)")
+check(r2.display("Speaker A") == "김OO(추정)", "추정 이름 표시")
+let twin = DayTranscript(chunkID: "c3", engine: "t", lines: [], embeddings: ["Speaker A": near, "Speaker B": [0.97, 0.05, 0, 0]], createdAt: ce)
+let r3 = DayTranscriptLogic.refreshEstimates(twin, people: people)
+check(r3.names.values.filter { $0 == "나" }.count == 1, "한 사람은 한 라벨에만")
+var m3 = r2; m3.names["Speaker A"] = "박OO"; m3.estimated.removeAll { $0 == "Speaker A" }
+let r4 = DayTranscriptLogic.refreshEstimates(m3, people: people)
+check(r4.names["Speaker A"] == "박OO" && r4.names["Speaker B"] == "나", "사용자가 붙인 이름은 자동 추정이 덮지 않음")
+let hits = DayTranscriptLogic.search("알겠 습니다", in: [t, r2])
+check(hits.count == 1 && hits[0].chunkID == "c1" && hits[0].line == 1, "검색은 띄어쓰기 무시")
+var pp = DayPerson(name: "x"); for _ in 0..<12 { pp.add([1, 0]) }
+check(pp.samples.count == DayPerson.maxSamples, "목소리 샘플은 최근 8개까지")
+
 print(failures == 0 ? "PASS 하루 기록 로직" : "FAILED \(failures)")
 exit(failures == 0 ? 0 : 1)

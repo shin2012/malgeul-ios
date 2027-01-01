@@ -45,6 +45,9 @@ enum DebugRoute {
         case "record": break // RootView의 캡처 전용 경로에서 실제 녹음 화면을 표시
         case "settings": r.tab = .settings
         case "day": r.showDayLog = true
+        #if os(iOS)
+        case "daydemo", "daydetail", "daysearch": DayLogStore.shared.seedDemo(); r.showDayLog = true
+        #endif
         case "login": AppConfig.shared.signOut(); r.showLogin = true
         case "uploadtest":
             // 조각 업로드 시험: 1분짜리 wav(약 2.8MB)를 만들어 올림 → 압축 → 가짜 서버의 작은 조각(100KB)으로 여러 번 전송
