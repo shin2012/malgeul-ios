@@ -32,3 +32,5 @@ jobs:
               bd = inc.get(("buildBetaDetails", rel["buildBetaDetail"]["data"]["id"]), {})
               print(pre.get("platform"), pre.get("version"), a["version"], a["uploadedDate"], a["processingState"],
                     "| internal:", bd.get("internalBuildState"))
+              gs = requests.get(f"{A}/betaGroups", headers=H, params={"filter[builds]": b["id"]}).json().get("data", [])
+              print("   groups:", [(g["attributes"]["name"], g["attributes"].get("isInternalGroup")) for g in gs])

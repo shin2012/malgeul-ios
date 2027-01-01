@@ -41,12 +41,21 @@ while True:
 assert build is not None
 internal = [g for g in api(f'apps/{app_id}/betaGroups')['data'] if g['attributes'].get('isInternalGroup')]
 verified = []
+def in_group(gid):
+    # 그룹의 빌드 목록은 여러 쪽으로 나뉘므로(기본 50개) 빌드 쪽에서 그룹을 거꾸로 조회한다
+    groups = api(query('betaGroups', {'filter[builds]': build['id'], 'limit': 200}))['data']
+    return any(g['id'] == gid for g in groups)
+
 for group in internal:
-    members = api(f"betaGroups/{group['id']}/relationships/builds")['data']
-    if not any(b['id'] == build['id'] for b in members):
-        api(f"betaGroups/{group['id']}/relationships/builds", {'data': [{'type': 'builds', 'id': build['id']}]})
-    members = api(f"betaGroups/{group['id']}/relationships/builds")['data']
-    assert any(b['id'] == build['id'] for b in members), '그룹 빌드 연결 확인 실패'
+    for _ in range(10):
+        if in_group(group['id']): break
+        try:
+            api(f"betaGroups/{group['id']}/relationships/builds", {'data': [{'type': 'builds', 'id': build['id']}]})
+        except urllib.error.HTTPError as e:
+            # 자동 배포 그룹은 직접 추가를 거부(422)하고 애플이 잠시 뒤 스스로 붙인다
+            print('GROUP_ADD', group['id'], e.code, e.read()[:300], flush=True)
+        time.sleep(30)
+    assert in_group(group['id']), '그룹 빌드 연결 확인 실패'
     verified.append(group['id'])
 
 result = {'build': build, 'included': builds.get('included', []), 'sourceRevision': os.environ['GITHUB_SHA'],
