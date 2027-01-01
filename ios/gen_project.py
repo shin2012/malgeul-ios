@@ -28,7 +28,8 @@ MAC_EXCLUDE = ["Core/LiveRecording.swift", "Core/MalgeulAppShortcutsProvider.swi
                # 하루 기록은 아이폰 전용
                "DayLog/DayJobQueue.swift", "DayLog/DayLogPolicy.swift", "DayLog/DayLogSettingsView.swift", "DayLog/DayLogStore.swift",
                "DayLog/DayLogView.swift", "DayLog/DayRecorder.swift", "DayLog/DaySensors.swift",
-               "DayLog/DayTranscript.swift", "DayLog/DayChunkDetailView.swift"]
+               "DayLog/DayTranscript.swift", "DayLog/DayChunkDetailView.swift",
+               "DayLog/DaySummary.swift", "DayLog/DaySummarizer.swift", "DayLog/DaySummaryView.swift"]
 MAC_EXCLUDE_LINES = "".join(f"\t\t\t\t{f},\n" for f in MAC_EXCLUDE)
 
 common_target = lambda extra: "\n".join(f"\t\t\t\t{k} = {v};" for k, v in extra.items())
@@ -56,6 +57,8 @@ def target_settings(kind: str) -> dict:
             "INFOPLIST_KEY_NSMicrophoneUsageDescription": '"회의를 녹음해 말글에 올릴 때 마이크를 사용해요."',
             "LD_RUNPATH_SEARCH_PATHS": '(\n\t\t\t\t\t"$(inherited)",\n\t\t\t\t\t"@executable_path/Frameworks",\n\t\t\t\t)',
             "MARKETING_VERSION": VERSION,
+            # 하루 요약의 기기 안 모델(iOS 26+) — iOS 18에서도 앱이 뜨도록 약하게 연결
+            "OTHER_LDFLAGS": '(\n\t\t\t\t\t"$(inherited)",\n\t\t\t\t\t"-weak_framework",\n\t\t\t\t\tFoundationModels,\n\t\t\t\t)',
             "PRODUCT_BUNDLE_IDENTIFIER": f'"{APP_ID}"',
             "PRODUCT_NAME": '"$(TARGET_NAME)"',
             "SUPPORTED_PLATFORMS": '"iphoneos iphonesimulator"',

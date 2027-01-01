@@ -18,6 +18,8 @@ final class Router: ObservableObject {
     @Published var showLogin = false
     /// 하루 기록 화면 (회의 노트와 분리)
     @Published var showDayLog = false
+    /// 하루 화면에서 열 날 (yyyy-MM-dd, 요약 알림에서)
+    @Published var dayLogDay: String?
     /// 스크린샷용(DEBUG): 상세 화면에서 채팅·문서 바로 열기
     var debugOpenChat = false
     var debugOpenDoc = false

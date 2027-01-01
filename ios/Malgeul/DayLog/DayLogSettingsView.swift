@@ -16,6 +16,7 @@ struct DayLogSettingsView: View {
                 scheduleSection
                 recordingSection
                 processingSection
+                summarySection
                 sensorSection
                 voicesSection
                 retentionSection
@@ -30,11 +31,12 @@ struct DayLogSettingsView: View {
                 Button("모두 삭제", role: .destructive) { store.deleteAll(except: nil) }
                 Button("취소", role: .cancel) {}
             } message: {
-                Text("하루 기록의 녹음 파일·대본·타임라인을 모두 지워요. 이름 붙인 목소리 목록과 설정은 남아요. 회의 녹음은 지우지 않아요.")
+                Text("하루 기록의 녹음 파일·대본·요약·타임라인을 모두 지워요. 이름 붙인 목소리 목록과 설정은 남아요. 회의 녹음은 지우지 않아요.")
             }
             .onChange(of: store.settings) { _, _ in
                 DayJobQueue.shared.refresh()
                 Task { await rec.reconcile(foreground: true) }
+                if store.settings.summary.enabled && store.settings.summary.notify { Task { await DayNotifications.requestPermission() } }
             }
         }
     }
@@ -102,6 +104,39 @@ struct DayLogSettingsView: View {
             Toggle("저전력 모드면 멈춤", isOn: $store.settings.gate.stopOnLowPower)
         } header: { Text("무거운 작업 조건") } footer: {
             Text("녹음은 늘 가볍게 하고, 받아쓰기·요약은 이 조건일 때만 폰 안에서 해요. 하루 화면의 ‘지금 바로 처리’로 조건과 상관없이 바로 돌릴 수도 있어요.")
+        }
+    }
+
+    // MARK: 요약·알림
+
+    private var summarySection: some View {
+        Section {
+            Toggle("하루 요약 만들기", isOn: $store.settings.summary.enabled)
+            if store.settings.summary.enabled {
+                HStack {
+                    Text("만들기 시작")
+                    Spacer()
+                    MinutePicker(minutes: $store.settings.summary.buildMinute)
+                }
+                Toggle("요약 알림", isOn: $store.settings.summary.notify)
+                if store.settings.summary.notify {
+                    Toggle("만들어지면 바로 알림", isOn: $store.settings.summary.immediate)
+                    if !store.settings.summary.immediate {
+                        HStack {
+                            Text("알림 시각")
+                            Spacer()
+                            MinutePicker(minutes: $store.settings.summary.notifyMinute)
+                        }
+                    }
+                    Toggle("알림에 요약 미리 보기", isOn: $store.settings.summary.preview)
+                }
+                LabeledContent("기기 안 모델", value: DaySummarizer.status == .ready ? "사용 가능" : "사용 불가")
+                if let why = DaySummarizer.status.reason {
+                    Text(why).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } header: { Text("요약·알림") } footer: {
+            Text("요약은 이 아이폰 안의 애플 모델로만 만들어요(애플 서버 모델도 쓰지 않아요). 만들기 시작 시각이 지나면 충전 중일 때 그날 요약을 만들고, 지난 날은 언제든 만들어요. 알림은 기본으로 ‘하루 요약이 준비됐어요’만 보여서 잠금 화면에 내용이 드러나지 않아요. 할 일·약속은 ‘추가’를 누른 것만 미리 알림·캘린더에 넣어요 — 그 앱이 아이클라우드와 동기화하면 그 규칙을 따라요.")
         }
     }
 

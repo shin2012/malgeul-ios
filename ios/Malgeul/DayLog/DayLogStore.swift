@@ -37,6 +37,25 @@ struct DayLogSettings: Codable, Equatable {
     var sensors = SensorSettings()
     var retention = RetentionSettings()
     var startReminder = true
+    var summary = DaySummarySettings()
+
+    init() {}
+
+    /// 새 칸이 없는 예전 설정 파일도 읽음 (없는 칸은 기본값) — 못 읽으면 기록이 꺼진 기본값으로 돌아가 버림
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = DayLogSettings()
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? d.enabled
+        schedule = try c.decodeIfPresent(DaySchedule.self, forKey: .schedule) ?? d.schedule
+        offSchedule = try c.decodeIfPresent(OffScheduleMode.self, forKey: .offSchedule) ?? d.offSchedule
+        chunkMinutes = try c.decodeIfPresent(Int.self, forKey: .chunkMinutes) ?? d.chunkMinutes
+        bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? d.bitrate
+        gate = try c.decodeIfPresent(GateSettings.self, forKey: .gate) ?? d.gate
+        sensors = try c.decodeIfPresent(SensorSettings.self, forKey: .sensors) ?? d.sensors
+        retention = try c.decodeIfPresent(RetentionSettings.self, forKey: .retention) ?? d.retention
+        startReminder = try c.decodeIfPresent(Bool.self, forKey: .startReminder) ?? d.startReminder
+        summary = try c.decodeIfPresent(DaySummarySettings.self, forKey: .summary) ?? d.summary
+    }
 }
 
 /// 하루 기록 저장소. 회의 녹음(RecordingStore·MeetingStore)과 완전히 분리된 폴더·파일만 쓴다.
@@ -53,6 +72,8 @@ final class DayLogStore: ObservableObject {
     @Published private(set) var transcripts: [String: DayTranscript] = [:]
     /// 이름 붙인 사람 (하루 기록 전용 — 회의 노트의 목소리 자료와 공유하지 않음)
     @Published private(set) var people: [DayPerson] = []
+    /// 하루 요약 (날 열쇠 yyyy-MM-dd → 요약)
+    @Published private(set) var summaries: [String: DaySummaryDay] = [:]
 
     nonisolated static var root: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -79,6 +100,12 @@ final class DayLogStore: ObservableObject {
                                                  attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         return a
     }
+    nonisolated static var summaryDir: URL {
+        let a = root.appending(path: "summary", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: a, withIntermediateDirectories: true,
+                                                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        return a
+    }
     private static var peopleFile: URL { root.appending(path: "people.json") }
     private static var indexFile: URL { root.appending(path: "index.json") }
     private static var settingsFile: URL { root.appending(path: "settings.json") }
@@ -90,6 +117,7 @@ final class DayLogStore: ObservableObject {
         people = (try? Data(contentsOf: Self.peopleFile)).flatMap { try? JSONDecoder().decode([DayPerson].self, from: $0) } ?? []
         load()
         loadTranscripts()
+        loadSummaries()
     }
 
     func url(for c: DayChunk) -> URL { Self.audioDir.appending(path: c.id) }
@@ -251,6 +279,62 @@ final class DayLogStore: ObservableObject {
 
     func chunk(_ id: String) -> DayChunk? { chunks.first { $0.id == id } }
 
+    // MARK: 요약
+
+    private func loadSummaries() {
+        var out: [String: DaySummaryDay] = [:]
+        let dec = JSONDecoder()
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: Self.summaryDir.path)) ?? [] where f.hasSuffix(".json") {
+            if let d = try? Data(contentsOf: Self.summaryDir.appending(path: f)), let s = try? dec.decode(DaySummaryDay.self, from: d) {
+                out[s.day] = s
+            }
+        }
+        summaries = out
+    }
+
+    func summaryDay(_ key: String) -> DaySummaryDay? { summaries[key] }
+
+    func saveSummaryDay(_ s: DaySummaryDay) {
+        summaries[s.day] = s
+        if let d = try? JSONEncoder().encode(s) {
+            try? d.write(to: Self.summaryDir.appending(path: s.day + ".json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    /// 요약 지우기 ('다시 만들기') — 할 일·약속의 '추가함' 표시는 잃음
+    func clearSummary(_ key: String) {
+        summaries[key] = nil
+        try? FileManager.default.removeItem(at: Self.summaryDir.appending(path: key + ".json"))
+    }
+
+    func setReadyNotified(_ key: String, at: Date?) {
+        guard var s = summaries[key] else { return }
+        if s.readyNotifyAt == at { return }
+        s.readyNotifyAt = at
+        saveSummaryDay(s)
+    }
+
+    func markAdded(day key: String, todo id: String? = nil, appointment aid: String? = nil) {
+        guard var s = summaries[key] else { return }
+        for i in s.convs.indices {
+            for j in s.convs[i].todos.indices where s.convs[i].todos[j].id == id { s.convs[i].todos[j].addedAt = .now }
+            for j in s.convs[i].appointments.indices where s.convs[i].appointments[j].id == aid { s.convs[i].appointments[j].addedAt = .now }
+        }
+        saveSummaryDay(s)
+    }
+
+    /// 그날 받아쓴 말이 있는지
+    func hasSpeech(on day: Date) -> Bool {
+        chunks(on: day).contains { transcripts[$0.id].map { $0.skipped == nil && !$0.lines.isEmpty } ?? false }
+    }
+
+    /// 그날의 대화 목록 (5분 넘게 말이 없으면 새 대화)
+    func conversations(on day: Date) -> [DayConversation] {
+        let list = chunks(on: day).filter { $0.processedAt != nil }.map { (id: $0.id, startedAt: $0.startedAt) }
+        let me = Set(people.filter(\.isMe).map(\.name) + [DaySummaryLogic.me])
+        return DaySummaryLogic.conversations(chunks: list, transcripts: transcripts, meNames: me)
+    }
+
     #if DEBUG
     /// 화면 점검용 예시 (중립적인 가상 내용, 저장하지 않음)
     func seedDemo() {
@@ -276,6 +360,21 @@ final class DayLogStore: ObservableObject {
         }
         chunks.append(DayChunk(id: "demo-1130.m4a", startedAt: base.addingTimeInterval(5400), endedAt: base.addingTimeInterval(7200),
                                bytes: 7_000_000, speechSeconds: 300))
+        let dk = DaySummaryLogic.key(base)
+        let c0 = DayConvSummary(id: "demo-1000.m4a#0", signature: "demo", start: base.addingTimeInterval(12), end: base.addingTimeInterval(44),
+                                speakers: ["나", "김OO"], firstRef: DayLineRef(chunkID: "demo-1000.m4a", line: 0), topic: "발표 자료 준비",
+                                summary: ["오전에 자료 정리를 함께 보기로 함", "표는 어제 거의 완성됨", "점심 전에 한 번 더 맞춰 보기로 함"],
+                                decisions: ["발표는 목요일 오후 두 시"],
+                                todos: [DayTodo(id: "demo-t0", text: "점심 전 자료 다시 맞춰 보기", convID: "demo-1000.m4a#0")],
+                                appointments: [DayAppointment(id: "demo-a0", title: "발표", when: "목요일 14:00", convID: "demo-1000.m4a#0")],
+                                quote: "발표는 목요일 오후 두 시로 잡을게요.", createdAt: .now)
+        let c1 = DayConvSummary(id: "demo-1030.m4a#0", signature: "demo", start: base.addingTimeInterval(1860), end: base.addingTimeInterval(1864),
+                                speakers: ["나"], firstRef: DayLineRef(chunkID: "demo-1030.m4a", line: 0), topic: "파일 이름 정리",
+                                summary: ["자료 파일 이름을 바꿔 올리기로 함"],
+                                todos: [DayTodo(id: "demo-t1", text: "자료 파일 이름 바꿔 올리기", convID: "demo-1030.m4a#0", addedAt: .now)], createdAt: .now)
+        summaries = [dk: DaySummaryDay(day: dk, convs: [c0, c1],
+                                       digest: DayDigest(overview: "오전에 김OO와 목요일 발표 자료를 맞춰 봤어요. 발표 시각을 정했고 자료 파일 정리가 남았어요.",
+                                                         signature: "demo", createdAt: .now))]
         events = [DayEvent(at: base.addingTimeInterval(-60), kind: .start),
                   DayEvent(at: base.addingTimeInterval(4000), kind: .pause, reason: .quiet),
                   DayEvent(at: base.addingTimeInterval(4300), kind: .resume, reason: .quiet)]
@@ -333,6 +432,10 @@ final class DayLogStore: ObservableObject {
             try? FileManager.default.removeItem(at: Self.textDir.appending(path: f))
         }
         transcripts = [:]
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: Self.summaryDir.path)) ?? [] {
+            try? FileManager.default.removeItem(at: Self.summaryDir.appending(path: f))
+        }
+        summaries = [:]
         save()
     }
 }

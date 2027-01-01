@@ -18,6 +18,11 @@ final class DayJobQueue: ObservableObject {
     @Published private(set) var lastError: String?
     /// '지금 바로 처리' — 조건과 상관없이 대기 조각을 모두 처리
     @Published private(set) var manual = false
+    /// 지금 요약을 만드는 날 (yyyy-MM-dd)
+    @Published private(set) var summarizingDay: String?
+    /// '지금 요약' — 조건·시각과 상관없이 이 날 요약
+    @Published private(set) var manualSummaryDay: String?
+    @Published private(set) var summaryError: String?
 
     private let store = DayLogStore.shared
     private let sensors = DaySensors.shared
@@ -25,6 +30,8 @@ final class DayJobQueue: ObservableObject {
     private var task: Task<Void, Never>?
     /// 같은 조각이 계속 실패하면 잠시 건너뜀
     private var failures: [String: Int] = [:]
+    /// 같은 날 요약이 계속 실패하면 잠시 건너뜀
+    private var summaryFailures: [String: Int] = [:]
 
     func start() {
         sensors.startPower()
@@ -39,8 +46,9 @@ final class DayJobQueue: ObservableObject {
         sensors.refreshPower()
         gate = effectiveGate
         store.applyRetention()
-        if task != nil, !manual, !gate.allowed { stop(reason: nil) }
+        if task != nil, !manual, manualSummaryDay == nil, !gate.allowed { stop(reason: nil) }
         kick()
+        DaySummaryNotifier.sync()
     }
 
     /// 처리 조건 + 기기·앱 상태
@@ -62,22 +70,38 @@ final class DayJobQueue: ObservableObject {
 
     func stopNow() { stop(reason: nil) }
 
+    /// '지금 요약' — 그날 받아쓰기 끝난 대본으로 바로 요약 (조건·만들기 시각 무시)
+    func summarizeNow(_ day: Date, rebuild: Bool = false) {
+        let k = DaySummaryLogic.key(day)
+        if rebuild { store.clearSummary(k) }
+        summaryError = nil
+        summaryFailures[k] = nil
+        manualSummaryDay = k
+        kick()
+    }
+
     private func stop(reason: String?) {
         task?.cancel()
         task = nil
         runningID = nil
+        summarizingDay = nil
         stage = nil
         progress = 0
         manual = false
+        manualSummaryDay = nil
         if let reason { lastError = reason }
     }
 
     private func kick() {
         guard task == nil else { return }
-        guard manual || gate.allowed else { return }
-        if #unavailable(iOS 26.0) { manual = false; return }
+        guard manual || manualSummaryDay != nil || gate.allowed else { return }
+        if #unavailable(iOS 26.0) { manual = false; manualSummaryDay = nil; return }
         if Recorder.shared.isActive { manual = false; return }
-        guard let next = store.pending.first(where: { (failures[$0.id] ?? 0) < 2 }) else { manual = false; return }
+        guard manual || gate.allowed, let next = store.pending.first(where: { (failures[$0.id] ?? 0) < 2 }) else {
+            manual = false
+            kickSummary()
+            return
+        }
         runningID = next.id
         progress = 0
         stage = "준비"
@@ -115,6 +139,96 @@ final class DayJobQueue: ObservableObject {
             if Task.isCancelled { return }
             failures[c.id, default: 0] += 1
             lastError = "\(DayLogView.time(c.startedAt)) 조각: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: 요약
+
+    /// 요약할 날: '지금 요약'한 날 먼저, 아니면 (조건 충족 시) 만들 때가 된 최근 7일 중 받아쓰기가 다 끝난 날
+    private func nextSummaryDay() -> String? {
+        guard store.settings.summary.enabled, DaySummarizer.status == .ready else { manualSummaryDay = nil; return nil }
+        if let m = manualSummaryDay { return m }
+        guard gate.allowed else { return nil }
+        let cal = Calendar.current
+        let limit = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: .now))!
+        for day in store.days where day >= limit {
+            let k = DaySummaryLogic.key(day)
+            guard (summaryFailures[k] ?? 0) < 2,
+                  DaySummaryLogic.shouldBuild(day: day, now: .now, settings: store.settings.summary),
+                  !store.chunks(on: day).contains(where: { $0.processedAt == nil }) else { continue }
+            let w = DaySummaryLogic.work(store.conversations(on: day), existing: store.summaryDay(k))
+            if !w.todo.isEmpty || w.digestStale { return k }
+        }
+        return nil
+    }
+
+    private func kickSummary() {
+        guard task == nil, let k = nextSummaryDay(), let day = DaySummaryLogic.date(fromKey: k) else { return }
+        summarizingDay = k
+        progress = 0
+        stage = "요약 준비"
+        task = Task { [weak self] in await self?.summarize(day: day, key: k) }
+    }
+
+    private func summarize(day: Date, key k: String) async {
+        defer {
+            task = nil
+            summarizingDay = nil
+            stage = nil
+            if manualSummaryDay == k { manualSummaryDay = nil }
+            DaySummaryNotifier.sync()
+            kick()
+        }
+        let convs = store.conversations(on: day)
+        guard !convs.isEmpty else {
+            if manualSummaryDay == k { summaryError = "\(DayLogView.dayLabel(day))은 받아쓴 대화가 없어요." }
+            return
+        }
+        var sum = store.summaryDay(k) ?? DaySummaryDay(day: k)
+        let w = DaySummaryLogic.work(convs, existing: sum)
+        let previous = Dictionary(sum.convs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // 없어진 대화의 요약은 버림
+        let live = Set(convs.map(\.id))
+        sum.convs.removeAll { !live.contains($0.id) }
+        do {
+            for (i, c) in w.todo.enumerated() {
+                try Task.checkCancellation()
+                stage = "대화 요약 \(i + 1)/\(w.todo.count)"
+                progress = Double(i) / Double(w.todo.count + 1)
+                var s: DayConvSummary
+                do {
+                    let draft = try await DaySummarizer.summarize(c, day: day)
+                    s = DaySummaryLogic.summary(of: c, draft: draft, previous: previous[c.id], now: .now)
+                } catch DaySummaryError.skipped(let why) {
+                    s = DayConvSummary(id: c.id, signature: c.signature, start: c.start, end: c.end, speakers: c.speakers,
+                                       firstRef: c.refs.first, failed: why, createdAt: .now)
+                }
+                try Task.checkCancellation()
+                sum.convs.removeAll { $0.id == c.id }
+                sum.convs.append(s)
+                sum.convs.sort { $0.start < $1.start }
+                store.saveSummaryDay(sum)
+            }
+            // 하루 개요
+            try Task.checkCancellation()
+            stage = "하루 요약"
+            progress = Double(w.todo.count) / Double(w.todo.count + 1)
+            let sig = DaySummaryLogic.digestSignature(convs)
+            if sum.digest?.signature != sig || !w.todo.isEmpty {
+                var overview = ""
+                var failed: String?
+                do { overview = try await DaySummarizer.overview(sum.convs, day: day) }
+                catch DaySummaryError.skipped(let why) { failed = why }
+                try Task.checkCancellation()
+                sum.digest = DayDigest(overview: overview, signature: sig, createdAt: .now, failed: failed)
+                store.saveSummaryDay(sum)
+            }
+            summaryFailures[k] = nil
+        } catch is CancellationError {
+        } catch {
+            if Task.isCancelled { return }
+            summaryFailures[k, default: 0] += 1
+            summaryError = "\(DayLogView.dayLabel(day)) 요약: \(error.localizedDescription)"
         }
     }
 

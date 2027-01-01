@@ -17,6 +17,10 @@
 	</dict>
 	<key>NSMotionUsageDescription</key>
 	<string>하루 기록에서 잠·운전 중인지 알아 녹음을 자동으로 쉬는 데 써요. 움직임 정보는 이 아이폰 밖으로 나가지 않아요.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>하루 요약에서 ‘미리 알림’을 누른 할 일만 미리 알림에 넣어요.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>하루 요약에서 ‘캘린더’를 누른 약속만 캘린더에 넣어요.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

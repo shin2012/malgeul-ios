@@ -43,6 +43,7 @@ final class InterruptionNotificationManager: NSObject, UNUserNotificationCenterD
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void) {
         let route = response.notification.request.content.userInfo["route"] as? String
+        let day = response.notification.request.content.userInfo["day"] as? String
         if route == "record" {
             Task { @MainActor in Router.shared.tab = .record }
         }
@@ -50,6 +51,7 @@ final class InterruptionNotificationManager: NSObject, UNUserNotificationCenterD
         if route == "daylog" {
             // 하루 기록 알림(시작 시각·멈춤) → 하루 화면을 열고 녹음 시간이면 바로 기록
             Task { @MainActor in
+                if let day { Router.shared.dayLogDay = day }
                 Router.shared.showDayLog = true
                 await DayRecorder.shared.reconcile(foreground: true)
             }

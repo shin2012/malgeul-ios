@@ -131,5 +131,96 @@ check(hits.count == 1 && hits[0].chunkID == "c1" && hits[0].line == 1, "검색�
 var pp = DayPerson(name: "x"); for _ in 0..<12 { pp.add([1, 0]) }
 check(pp.samples.count == DayPerson.maxSamples, "목소리 샘플은 최근 8개까지")
 
+// 요약 — 대화 나누기
+let sc1 = d("2027-01-04 10:00"), sc2 = d("2027-01-04 10:30")
+let st1 = DayTranscript(chunkID: "a", engine: "t", lines: [
+    DayLine(speaker: "Speaker A", text: "예산 다시 보자", start: 10, end: 14),
+    DayLine(speaker: "Speaker B", text: "네 금요일까지 정리할게요", start: 20, end: 24),
+    DayLine(speaker: "Speaker A", text: "점심 뭐 먹지", start: 900, end: 903),        // 10:15 — 14분 뒤 → 새 대화
+    DayLine(speaker: "Speaker B", text: "   ", start: 905, end: 906),
+    DayLine(speaker: "Speaker B", text: "국수 어때", start: 1790, end: 1795)],      // 10:29:50 — 조각 끝
+    names: ["Speaker A": "신요섭", "Speaker B": "김OO"], estimated: ["Speaker B"], createdAt: sc1)
+let st2 = DayTranscript(chunkID: "b", engine: "t", lines: [
+    DayLine(speaker: "Speaker A", text: "좋아 가자", start: 30, end: 33)], createdAt: sc2)   // 10:30:30 — 이어짐, 이름 없음
+let skipT = DayTranscript(chunkID: "c", engine: "skip", lines: [], createdAt: sc2, skipped: "말소리 없음")
+let convs = DaySummaryLogic.conversations(chunks: [(id: "b", startedAt: sc2), (id: "a", startedAt: sc1), (id: "c", startedAt: d("2027-01-04 11:00"))],
+                                          transcripts: ["a": st1, "b": st2, "c": skipT], meNames: ["신요섭"], calendar: cal)
+check(convs.count == 3, "5분 넘게 끊기면 새 대화 (\(convs.count))")
+check(convs[0].id == "a#0" && convs[0].lines == ["10:00 나: 예산 다시 보자", "10:00 김OO: 네 금요일까지 정리할게요"], "나로 지정한 이름은 '나', 시각 붙은 줄")
+check(convs[0].speakers == ["나", "김OO"], "화자 등장 순서")
+check(convs[1].refs.count == 1, "빈 줄은 뺌")
+check(convs[2].refs.map(\.chunkID) == ["a", "b"] && convs[2].lines.last == "10:30 화자 A(10:30): 좋아 가자", "조각을 넘는 대화, 이름 없는 화자는 조각 시각 표시")
+check(convs[0].signature == DaySummaryLogic.conversations(chunks: [(id: "a", startedAt: sc1)], transcripts: ["a": st1], meNames: ["신요섭"], calendar: cal)[0].signature, "지문은 같은 대본이면 같음")
+
+// 쪼개기
+let packed = DaySummaryLogic.pack(["aaaa", "bbbb", "cccc", String(repeating: "x", count: 12)], maxChars: 10)
+check(packed == [["aaaa", "bbbb"], ["cccc"], ["xxxxxxxxxx"], ["xx"]], "글자 수 한도로 묶고 긴 줄은 자름 \(packed)")
+check(DaySummaryLogic.pack([], maxChars: 10).isEmpty, "빈 대본")
+
+// 정리 → 저장
+let draft = DayConvDraft(topic: " 예산 조정(豫算)", summary: ["- 예산을 다시 보기로 함", "", "김OO가 정리", "넷째", "다섯째"], decisions: ["금요일까지 정리"],
+                         todos: [(text: "예산표 정리", due: "2027-01-08"), (text: " ", due: "")], appointments: [(title: "예산 회의", when: "2027-01-08 14:00", place: "")],
+                         quote: "“금요일까지 할게요”")
+var prevSum = DaySummaryLogic.summary(of: convs[0], draft: draft, previous: nil, now: sc1)
+check(prevSum.topic == "예산 조정", "한자 제거: \(prevSum.topic)")
+check(prevSum.summary == ["예산을 다시 보기로 함", "김OO가 정리", "넷째"], "요약 3줄, 빈 줄·글머리표 제거")
+check(prevSum.todos.count == 1 && prevSum.todos[0].due == "2027-01-08", "빈 할 일은 뺌")
+check(prevSum.quote == "금요일까지 할게요", "인용 따옴표 제거")
+prevSum.todos[0].addedAt = sc2
+let again = DaySummaryLogic.summary(of: convs[0], draft: draft, previous: prevSum, now: sc2)
+check(again.todos[0].addedAt == sc2, "다시 요약해도 '추가함' 표시 유지")
+check(DaySummaryLogic.title(prevSum, calendar: cal).hasPrefix("10:00 · 김OO · 예산 조정"), "제목: 시각 · 사람 · 주제")
+
+// 할 일 판단
+var dayS = DaySummaryDay(day: "2027-01-04", convs: [prevSum])
+var w = DaySummaryLogic.work(convs, existing: dayS)
+check(w.todo.map(\.id) == [convs[1].id, convs[2].id] && w.digestStale, "요약 없는 대화만 다시, 하루 요약은 새로")
+var failedS = prevSum; failedS.id = convs[1].id; failedS.signature = convs[1].signature; failedS.failed = "안전 필터"
+dayS.convs.append(failedS)
+w = DaySummaryLogic.work(convs, existing: dayS)
+check(w.todo.map(\.id) == [convs[2].id], "같은 대본에서 실패한 대화는 다시 시도 안 함")
+dayS.digest = DayDigest(overview: "x", signature: DaySummaryLogic.digestSignature(convs), createdAt: sc2)
+check(!DaySummaryLogic.work(convs, existing: dayS).digestStale, "대화가 그대로면 하루 요약 유지")
+var sum2 = prevSum; sum2.id = "z"; sum2.todos = [DayTodo(id: "z#t0", text: "예산표  정리")]; sum2.speakers = ["나", "박OO", "화자 B"]
+dayS.convs.append(sum2)
+check(dayS.todos.count == 1 && dayS.people == ["김OO", "박OO"], "하루 할 일 중복 제거, 만난 사람은 이름 있는 사람만")
+
+// 만들 때
+var ssum = DaySummarySettings()
+check(!DaySummaryLogic.shouldBuild(day: d("2027-01-04 00:00"), now: d("2027-01-04 21:59"), settings: ssum, calendar: cal), "오늘은 22시 전엔 안 만듦")
+check(DaySummaryLogic.shouldBuild(day: d("2027-01-04 00:00"), now: d("2027-01-04 22:00"), settings: ssum, calendar: cal), "22시부터 만듦")
+check(DaySummaryLogic.shouldBuild(day: d("2027-01-03 00:00"), now: d("2027-01-04 01:00"), settings: ssum, calendar: cal), "지난 날은 언제든")
+
+// 알림
+func plan(_ now: String, _ st: [String: DayNotifyState], _ s: DaySummarySettings = DaySummarySettings()) -> [DayNotifyAction] {
+    DaySummaryLogic.notifyPlan(now: d(now), settings: s, calendar: cal) { st[$0] ?? DayNotifyState(hasData: false, ready: false, notified: false) }
+}
+let pend = DayNotifyState(hasData: true, ready: false, notified: false)
+let rdy = DayNotifyState(hasData: true, ready: true, notified: false)
+let done = DayNotifyState(hasData: true, ready: true, notified: true)
+check(plan("2027-01-04 23:00", ["2027-01-04": pend]) == [.schedule(at: d("2027-01-05 07:00"), day: "2027-01-04", ready: false)], "밤: 다음 날 7시 '준비 중' 예약")
+check(plan("2027-01-04 23:30", ["2027-01-04": rdy]) == [.schedule(at: d("2027-01-05 07:00"), day: "2027-01-04", ready: true)], "요약 끝나면 7시 '준비됨'으로 바꿔 예약")
+check(plan("2027-01-05 09:00", ["2027-01-04": rdy]) == [.postNow(day: "2027-01-04"), .cancel], "7시 지나 늦게 끝나면 바로 알림")
+check(plan("2027-01-05 09:00", ["2027-01-04": done]) == [.cancel], "이미 알린 날은 다시 안 알림")
+check(plan("2027-01-04 23:00", [:]) == [.cancel], "기록 없는 날은 알림 없음")
+var imm = DaySummarySettings(); imm.immediate = true
+check(plan("2027-01-04 23:30", ["2027-01-04": rdy], imm) == [.postNow(day: "2027-01-04"), .cancel], "바로 알림")
+var noNotify = DaySummarySettings(); noNotify.notify = false
+check(plan("2027-01-04 23:30", ["2027-01-04": rdy], noNotify) == [.cancel], "알림 끔")
+var evening = DaySummarySettings(); evening.notifyMinute = 23 * 60
+check(DaySummaryLogic.key(DaySummaryLogic.reportDay(notifyAt: d("2027-01-04 23:00"), settings: evening, calendar: cal), calendar: cal) == "2027-01-04", "알림이 만들기보다 늦으면 그날 요약")
+
+// 날짜 글자
+check(DaySummaryLogic.parseWhen("2027-01-08 14:00", calendar: cal).map { $0.date == d("2027-01-08 14:00") && $0.hasTime } == true, "날짜+시각")
+check(DaySummaryLogic.parseWhen("2027-01-08", calendar: cal)?.hasTime == false, "날짜만")
+check(DaySummaryLogic.parseWhen("목요일 오후", calendar: cal) == nil && DaySummaryLogic.parseWhen("2027-02-30", calendar: cal) == nil, "형식 아님·없는 날")
+check(DaySummaryLogic.dayContext(d("2027-01-04 00:00"), calendar: cal) == "2027년 1월 4일 월요일, 2027-01-04", "모델에 줄 날짜")
+check(DaySummaryLogic.date(fromKey: "2027-01-04", calendar: cal) == d("2027-01-04 00:00"), "날 열쇠 ↔ 날짜")
+
+// 설정 파일 호환 (새 칸이 없는 예전 파일)
+let oldJSON = #"{"enabled":false,"notifyMinute":480}"#.data(using: .utf8)!
+let decoded = try! JSONDecoder().decode(DaySummarySettings.self, from: oldJSON)
+check(!decoded.enabled && decoded.notifyMinute == 480 && decoded.buildMinute == 1320 && decoded.notify, "예전 설정 파일도 읽음")
+
 print(failures == 0 ? "PASS 하루 기록 로직" : "FAILED \(failures)")
 exit(failures == 0 ? 0 : 1)

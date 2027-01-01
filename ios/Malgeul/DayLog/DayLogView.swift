@@ -13,6 +13,7 @@ struct DayLogView: View {
     @State private var showSettings = false
     @State private var query = ""
     @State private var open: DayOpenTarget?
+    @ObservedObject private var router = Router.shared
 
     var body: some View {
         NavigationStack {
@@ -24,6 +25,7 @@ struct DayLogView: View {
                         statusCard
                         queueCard
                         dayPicker
+                        DaySummaryCard(day: day) { open = $0 }
                         timeline
                     }
                     Text("하루 기록은 이 아이폰에만 저장돼요. 서버·아이클라우드로 보내지 않아요.")
@@ -55,13 +57,22 @@ struct DayLogView: View {
                 if args.contains("daysearch") { query = "자료" }
                 if args.contains("daydemo") || args.contains("daydetail") || args.contains("daysearch") { return }
                 #endif
+                openRequestedDay()
                 queue.start()
                 await rec.reconcile(foreground: true)
             }
+            .onChange(of: router.dayLogDay) { _, _ in openRequestedDay() }
             .alert("마이크 권한", isPresented: $rec.permissionDenied) {
                 Button("확인", role: .cancel) {}
             } message: { Text("설정 > 말글에서 마이크를 허용해 주세요.") }
         }
+    }
+
+    /// 요약 알림을 눌러 들어오면 그 날을 보여 줌
+    private func openRequestedDay() {
+        guard let k = router.dayLogDay else { return }
+        if let d = DaySummaryLogic.date(fromKey: k) { day = d; query = "" }
+        router.dayLogDay = nil
     }
 
     // MARK: 상태
@@ -175,7 +186,7 @@ struct DayLogView: View {
         let pending = store.pending
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("폰 받아쓰기").font(.system(size: 15, weight: .semibold))
+                Text("폰 받아쓰기·요약").font(.system(size: 15, weight: .semibold))
                 Spacer()
                 Text("저장 \(ByteCountFormatter.string(fromByteCount: store.totalBytes, countStyle: .file))")
                     .font(.system(size: 13)).foregroundStyle(Color.mgFg3)
@@ -186,6 +197,11 @@ struct DayLogView: View {
                     .font(.system(size: 13.5)).foregroundStyle(Color.mgFg2)
                 ProgressView(value: queue.progress).tint(Color.accentMalgeul)
             }
+            if let k = queue.summarizingDay {
+                Text("\(DaySummaryLogic.date(fromKey: k).map(Self.dayLabel) ?? k) \(queue.stage ?? "요약") 중")
+                    .font(.system(size: 13.5)).foregroundStyle(Color.mgFg2)
+                ProgressView(value: queue.progress).tint(Color.accentMalgeul)
+            }
             Text(pending.isEmpty ? "대기 중인 조각이 없어요."
                  : "대기 \(pending.count)조각 (\(Fmt.durationKo(Int(queue.pendingSeconds)))) · \(queue.runningID != nil ? (queue.manual ? "지금 바로 처리 중" : "처리 중") : gateText)")
                 .font(.system(size: 13.5)).foregroundStyle(Color.mgFg2)
@@ -193,7 +209,7 @@ struct DayLogView: View {
                 Text(e).font(.system(size: 12.5)).foregroundStyle(Color.mgDanger)
             }
             if !pending.isEmpty {
-                if queue.runningID != nil {
+                if queue.runningID != nil || queue.summarizingDay != nil {
                     Button("멈추기") { queue.stopNow() }.buttonStyle(WebButtonStyle(kind: .ghost))
                 } else {
                     Button { queue.runNow() } label: { Label("지금 바로 처리", systemImage: "waveform") }

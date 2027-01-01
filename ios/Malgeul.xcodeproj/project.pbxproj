@@ -50,6 +50,9 @@
 				DayLog/DaySensors.swift,
 				DayLog/DayTranscript.swift,
 				DayLog/DayChunkDetailView.swift,
+				DayLog/DaySummary.swift,
+				DayLog/DaySummarizer.swift,
+				DayLog/DaySummaryView.swift,
 			);
 			target = 1A00000000000000000000AA /* MalgeulMac */;
 		};
@@ -619,6 +622,11 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.16.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					FoundationModels,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = "kr.b-612.malgeul";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -654,6 +662,11 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.16.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-weak_framework",
+					FoundationModels,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = "kr.b-612.malgeul";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
