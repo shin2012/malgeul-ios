@@ -1,0 +1,49 @@
+name: tinyasr 라이브러리
+
+# tinyasr(Rust, Apache-2.0)를 iOS·Mac용 xcframework로 빌드해 릴리스에 올리고
+# ios/Packages/TinyASR/Package.swift의 주소·체크섬을 갱신한다. tinyasr 버전을 바꿀 때만 실행.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: tinyasr 커밋
+        default: 82df8aaa266baacd80f54f80459028dd24e55b31
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          command -v rustup || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          source "$HOME/.cargo/env"
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
+      - name: 빌드
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          source "$HOME/.cargo/env"
+          bash ios/ci/build_tinyasr.sh "$REF" "$RUNNER_TEMP/out"
+      - name: 릴리스
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+        run: |
+          short=${REF:0:12}
+          tag="tinyasr-$short"
+          zip="$RUNNER_TEMP/out/CTinyASR.xcframework.zip"
+          sum=$(swift package compute-checksum "$zip")
+          gh release delete "$tag" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" "$zip" --title "tinyasr $short (xcframework)" \
+            --notes "https://github.com/dkaraush/tinyasr/commit/$REF 빌드 (Apache-2.0). 말글 하루 기록 받아쓰기용."
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/$tag/CTinyASR.xcframework.zip"
+          sed -i '' -E "s#url: \"[^\"]*\"#url: \"$url\"#; s#checksum: \"[^\"]*\"#checksum: \"$sum\"#" ios/Packages/TinyASR/Package.swift
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add ios/Packages/TinyASR/Package.swift
+          git commit -m "chore: tinyasr $short xcframework" && git push
