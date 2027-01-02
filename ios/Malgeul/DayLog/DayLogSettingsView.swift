@@ -100,10 +100,13 @@ struct DayLogSettingsView: View {
                     ForEach([0.2, 0.3, 0.4, 0.5, 0.6, 0.8], id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
                 }
             }
+            Picker("받아쓰기 엔진", selection: $store.settings.asrEngine) {
+                ForEach(DayASREngine.allCases) { Text($0.label).tag($0) }
+            }
             Toggle("기기가 뜨거우면 멈춤", isOn: $store.settings.gate.stopWhenHot)
             Toggle("저전력 모드면 멈춤", isOn: $store.settings.gate.stopOnLowPower)
         } header: { Text("무거운 작업 조건") } footer: {
-            Text("녹음은 늘 가볍게 하고, 받아쓰기·요약은 이 조건일 때만 폰 안에서 해요. 하루 화면의 ‘지금 바로 처리’로 조건과 상관없이 바로 돌릴 수도 있어요.")
+            Text("녹음은 늘 가볍게 하고, 받아쓰기·요약은 이 조건일 때만 폰 안에서 해요. 하루 화면의 ‘지금 바로 처리’로 조건과 상관없이 바로 돌릴 수도 있어요. tinyasr는 한국어 모델(약 38MB)을 허깅페이스에서 처음 한 번 내려받아요 — 녹음은 보내지 않아요. 엔진을 바꾼 뒤 예전 날은 하루 요약의 ⋯ > ‘이 날 다시 받아쓰기’로 다시 받아쓸 수 있어요.")
         }
     }
 

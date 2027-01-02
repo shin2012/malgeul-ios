@@ -70,6 +70,21 @@ final class DayJobQueue: ObservableObject {
 
     func stopNow() { stop(reason: nil) }
 
+    /// 그날 조각을 지금 엔진으로 다시 받아씀 (다른 엔진으로 받아쓴 것만, all이면 전부). 요약도 새로 만듦
+    @discardableResult
+    func retranscribe(_ day: Date, all: Bool) -> Int {
+        if let id = runningID, store.chunk(id).map({ Calendar.current.isDate($0.startedAt, inSameDayAs: day) }) == true { stop(reason: nil) }
+        let engine = store.settings.asrEngine == .tinyasr ? "tinyasr" : "apple-speech"
+        let n = store.requeue(day: day, onlyOtherEngine: all ? nil : engine)
+        if n > 0 {
+            failures = [:]
+            lastError = nil
+            manual = true
+            kick()
+        }
+        return n
+    }
+
     /// '지금 요약' — 그날 받아쓰기 끝난 대본으로 바로 요약 (조건·만들기 시각 무시)
     func summarizeNow(_ day: Date, rebuild: Bool = false) {
         let k = DaySummaryLogic.key(day)
@@ -100,6 +115,8 @@ final class DayJobQueue: ObservableObject {
         guard manual || gate.allowed, let next = store.pending.first(where: { (failures[$0.id] ?? 0) < 2 }) else {
             manual = false
             kickSummary()
+            // 할 일이 없으면 음성 인식 모델(약 120MB 메모리)을 놓음
+            if task == nil { Task { await DayASR.shared.unload() } }
             return
         }
         runningID = next.id
@@ -125,7 +142,8 @@ final class DayJobQueue: ObservableObject {
         }
         guard #available(iOS 26.0, *) else { return }
         do {
-            let t = try await Self.transcribe(c, store: store) { [weak self] p, m in
+            let t = try await Self.transcribe(c, store: store, engine: store.settings.asrEngine,
+                                              context: DayASRLogic.context(names: store.people.map(\.name))) { [weak self] p, m in
                 Task { @MainActor in self?.progress = p; self?.stage = m }
             }
             try Task.checkCancellation()
@@ -196,13 +214,15 @@ final class DayJobQueue: ObservableObject {
                 stage = "대화 요약 \(i + 1)/\(w.todo.count)"
                 progress = Double(i) / Double(w.todo.count + 1)
                 var s: DayConvSummary
-                do {
+                if DaySummaryLogic.spokenChars(c) < DaySummaryLogic.minChars {
+                    s = DaySummaryLogic.shortSummary(of: c, now: .now)
+                } else { do {
                     let draft = try await DaySummarizer.summarize(c, day: day)
                     s = DaySummaryLogic.summary(of: c, draft: draft, previous: previous[c.id], now: .now)
                 } catch DaySummaryError.skipped(let why) {
                     s = DayConvSummary(id: c.id, signature: c.signature, start: c.start, end: c.end, speakers: c.speakers,
                                        firstRef: c.refs.first, failed: why, createdAt: .now)
-                }
+                } }
                 try Task.checkCancellation()
                 sum.convs.removeAll { $0.id == c.id }
                 sum.convs.append(s)
@@ -233,7 +253,7 @@ final class DayJobQueue: ObservableObject {
     }
 
     @available(iOS 26.0, *)
-    private static func transcribe(_ c: DayChunk, store: DayLogStore,
+    private static func transcribe(_ c: DayChunk, store: DayLogStore, engine: DayASREngine, context: String,
                                    onProgress: @escaping @Sendable (Double, String) -> Void) async throws -> DayTranscript {
         let url = store.url(for: c)
         let duration = AudioTools.duration(url) ?? c.duration
@@ -252,10 +272,22 @@ final class DayJobQueue: ObservableObject {
         catch { turns = [] }
         try Task.checkCancellation()
 
-        onProgress(0.3, "한국어 음성 모델 확인")
-        try await SpeechEngine.installAssets()
-        try Task.checkCancellation()
-        let words = try await SpeechEngine.transcribe(url: url, duration: duration) { p in onProgress(0.32 + 0.65 * p, "받아쓰기") }
+        let words: [TimedWord]
+        let engineName: String
+        switch engine {
+        case .tinyasr:
+            onProgress(0.3, "음성 인식 모델 확인")
+            try await DayASRModels.ensure { p in onProgress(0.3 + 0.04 * p, "음성 인식 모델 내려받기 \(Int(p * 100))%") }
+            try Task.checkCancellation()
+            words = try await DayASR.shared.transcribe(url: url, duration: duration, context: context) { p in onProgress(0.34 + 0.63 * p, "받아쓰기") }
+            engineName = DayASRLogic.engineName
+        case .apple:
+            onProgress(0.3, "한국어 음성 모델 확인")
+            try await SpeechEngine.installAssets()
+            try Task.checkCancellation()
+            words = try await SpeechEngine.transcribe(url: url, duration: duration) { p in onProgress(0.32 + 0.65 * p, "받아쓰기") }
+            engineName = SpeechEngine.engineName
+        }
         try Task.checkCancellation()
 
         let relabeled = Aligner.relabel(turns)
@@ -273,7 +305,7 @@ final class DayJobQueue: ObservableObject {
         let used = Set(lines.map(\.speaker))
         for (raw, e) in rawEmb { if let l = relabeled.map[raw], used.contains(l) { emb[l] = e } }
 
-        var t = DayTranscript(chunkID: c.id, engine: "\(SpeechEngine.engineName)+\(DiarizerEngine.engineName)",
+        var t = DayTranscript(chunkID: c.id, engine: "\(engineName)+\(DiarizerEngine.engineName)",
                               lines: lines, embeddings: emb, createdAt: .now,
                               skipped: lines.isEmpty ? (dm.dropped > 0 ? "영상·음악 소리만 있음" : "알아들은 말 없음") : nil,
                               mediaDropped: dm.dropped)

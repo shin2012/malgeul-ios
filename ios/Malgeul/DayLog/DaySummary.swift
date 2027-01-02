@@ -176,6 +176,9 @@ enum DaySummaryLogic {
     /// 모델 한 번에 넣을 대본 글자 수 (기기 모델 4,096토큰 = 입력+출력, 지시문·출력 몫을 뺀 값)
     static let maxChars = 1800
     static let me = "나"
+    /// 말한 글자가 이보다 적은 대화는 모델에 넣지 않음 (짧은 말 몇 마디로 엉뚱한 요약이 나옴)
+    static let minChars = 80
+    static let shortTopic = "짧은 대화"
 
     // MARK: 날짜 열쇠
 
@@ -269,9 +272,28 @@ enum DaySummaryLogic {
         return out
     }
 
-    /// 하루 요약용 줄 (대화별 제목 + 요약)
+    /// 말한 글자 수 (시각·이름 뺀 본문만)
+    static func spokenChars(_ c: DayConversation) -> Int {
+        c.lines.reduce(0) { n, l in n + lineBody(l).filter { !$0.isWhitespace }.count }
+    }
+
+    /// "HH:mm 이름: 말" → "말"
+    static func lineBody(_ l: String) -> String {
+        guard let r = l.range(of: ": ") else { return l }
+        return String(l[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// 너무 짧은 대화 → 모델 없이 만드는 요약 (첫 말 일부만)
+    static func shortSummary(of c: DayConversation, now: Date) -> DayConvSummary {
+        let first = c.lines.first.map(lineBody) ?? ""
+        return DayConvSummary(id: c.id, signature: c.signature, start: c.start, end: c.end, speakers: c.speakers, firstRef: c.refs.first,
+                              topic: shortTopic, summary: first.isEmpty ? [] : [first.count > 50 ? String(first.prefix(50)) + "…" : first],
+                              createdAt: now)
+    }
+
+    /// 하루 요약용 줄 (대화별 제목 + 요약, 짧은 대화 제외)
     static func digestLines(_ convs: [DayConvSummary], calendar: Calendar = .current) -> [String] {
-        convs.filter { $0.failed == nil }.map { c in
+        convs.filter { $0.failed == nil && $0.topic != shortTopic }.map { c in
             "\(title(c, calendar: calendar)): " + c.summary.joined(separator: " ")
         }
     }

@@ -185,6 +185,12 @@ var sum2 = prevSum; sum2.id = "z"; sum2.todos = [DayTodo(id: "z#t0", text: "예�
 dayS.convs.append(sum2)
 check(dayS.todos.count == 1 && dayS.people == ["김OO", "박OO"], "하루 할 일 중복 제거, 만난 사람은 이름 있는 사람만")
 
+// 짧은 대화
+check(DaySummaryLogic.spokenChars(convs[0]) == 17, "말한 글자 수(시각·이름 제외) \(DaySummaryLogic.spokenChars(convs[0]))")
+let shortS = DaySummaryLogic.shortSummary(of: convs[0], now: sc1)
+check(shortS.topic == DaySummaryLogic.shortTopic && shortS.summary == ["예산 다시 보자"], "짧은 대화는 모델 없이 첫 말만")
+check(DaySummaryLogic.digestLines([shortS, prevSum], calendar: cal).count == 1, "하루 개요에는 짧은 대화 제외")
+
 // 만들 때
 var ssum = DaySummarySettings()
 check(!DaySummaryLogic.shouldBuild(day: d("2027-01-04 00:00"), now: d("2027-01-04 21:59"), settings: ssum, calendar: cal), "오늘은 22시 전엔 안 만듦")
@@ -221,6 +227,22 @@ check(DaySummaryLogic.date(fromKey: "2027-01-04", calendar: cal) == d("2027-01-0
 let oldJSON = #"{"enabled":false,"notifyMinute":480}"#.data(using: .utf8)!
 let decoded = try! JSONDecoder().decode(DaySummarySettings.self, from: oldJSON)
 check(!decoded.enabled && decoded.notifyMinute == 480 && decoded.buildMinute == 1320 && decoded.notify, "예전 설정 파일도 읽음")
+
+// tinyasr 변환
+let gzHead: [UInt8] = [0x1f, 0x8b, 8, 0x08, 0, 0, 0, 0, 0, 3] + Array("ko.tzf".utf8) + [0] + [1, 2, 3, 4, 5] + [9, 9, 9, 9, 6, 0, 0, 0]
+check(DayASRLogic.gzipPayload(gzHead) == 17..<22, "gzip 머리말(파일 이름 포함) 건너뜀")
+check(DayASRLogic.gzipSize(gzHead) == 6, "gzip 원래 크기")
+check(DayASRLogic.gzipPayload([0, 1, 2] + Array(repeating: 0, count: 20)) == nil, "gzip 아님")
+let tw = DayASRLogic.timedWords([(text: "선", start: 1, end: 1.1, join: false), (text: "생", start: 1.1, end: 1.2, join: true),
+                                 (text: "님", start: 1.2, end: 1.3, join: true), (text: "\n\n", start: 1.3, end: 1.3, join: true),
+                                 (text: "안녕하세요.", start: 2, end: 1.9, join: false)])
+check(tw.map(\.text) == [" 선", "생", "님", " 안녕하세요."] && tw[3].end == 2, "붙여 쓸 글자는 붙이고 문단 나눔은 뺌")
+let segs = Aligner.align(words: tw, turns: [])
+check(segs.count == 1 && segs[0].text == "선생님 안녕하세요.", "정렬기에 넣으면 띄어쓰기대로 한 줄: \(segs.map(\.text))")
+check(DayASRLogic.context(names: ["나", "김OO", " 김OO", "박OO"]) == "김OO, 박OO", "인식 보정 낱말")
+let oldDay = #"{"summary":{"enabled":true}}"#.data(using: .utf8)!
+check(DayASRLogic.engineName.hasPrefix("tinyasr-ko-"), "엔진 이름")
+_ = oldDay
 
 print(failures == 0 ? "PASS 하루 기록 로직" : "FAILED \(failures)")
 exit(failures == 0 ? 0 : 1)

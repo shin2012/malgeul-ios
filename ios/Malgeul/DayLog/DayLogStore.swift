@@ -38,6 +38,7 @@ struct DayLogSettings: Codable, Equatable {
     var retention = RetentionSettings()
     var startReminder = true
     var summary = DaySummarySettings()
+    var asrEngine = DayASREngine.tinyasr
 
     init() {}
 
@@ -55,6 +56,7 @@ struct DayLogSettings: Codable, Equatable {
         retention = try c.decodeIfPresent(RetentionSettings.self, forKey: .retention) ?? d.retention
         startReminder = try c.decodeIfPresent(Bool.self, forKey: .startReminder) ?? d.startReminder
         summary = try c.decodeIfPresent(DaySummarySettings.self, forKey: .summary) ?? d.summary
+        asrEngine = (try? c.decodeIfPresent(DayASREngine.self, forKey: .asrEngine)) ?? d.asrEngine
     }
 }
 
@@ -321,6 +323,20 @@ final class DayLogStore: ObservableObject {
             for j in s.convs[i].appointments.indices where s.convs[i].appointments[j].id == aid { s.convs[i].appointments[j].addedAt = .now }
         }
         saveSummaryDay(s)
+    }
+
+    /// 그날 조각을 다시 받아쓰게 대기열에 넣음 (소리가 남은 조각만). 새 대본이 나올 때까지 예전 대본은 보임
+    @discardableResult
+    func requeue(day: Date, onlyOtherEngine engine: String?) -> Int {
+        var n = 0
+        for i in chunks.indices where Calendar.current.isDate(chunks[i].startedAt, inSameDayAs: day)
+            && chunks[i].hasAudio && chunks[i].processedAt != nil {
+            if let engine, let t = transcripts[chunks[i].id], t.engine.hasPrefix(engine) || t.engine == "skip" { continue }
+            chunks[i].processedAt = nil
+            n += 1
+        }
+        if n > 0 { save() }
+        return n
     }
 
     /// 그날 받아쓴 말이 있는지

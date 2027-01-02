@@ -12,6 +12,7 @@ struct DaySummaryCard: View {
     @State private var addError: String?
     @State private var calendarDraft: DayAppointment?
     @State private var confirmRebuild = false
+    @State private var confirmRetranscribe = false
 
     private var key: String { DaySummaryLogic.key(day) }
 
@@ -46,6 +47,13 @@ struct DaySummaryCard: View {
             .alert("추가하지 못했어요", isPresented: Binding(get: { addError != nil }, set: { if !$0 { addError = nil } })) {
                 Button("확인", role: .cancel) {}
             } message: { Text(addError ?? "") }
+            .confirmationDialog("이 날을 다시 받아쓸까요?", isPresented: $confirmRetranscribe, titleVisibility: .visible) {
+                Button("다른 엔진으로 받아쓴 조각만") { queue.retranscribe(day, all: false) }
+                Button("모든 조각") { queue.retranscribe(day, all: true) }
+                Button("취소", role: .cancel) {}
+            } message: {
+                Text("소리가 남아 있는 조각을 지금 엔진(\(store.settings.asrEngine.label))으로 다시 받아쓰고 요약도 새로 만들어요. 그 조각의 화자에 붙인 이름은 다시 붙여야 해요(목소리로 자동 추정은 돼요). 바로 시작해요.")
+            }
             .alert("요약을 다시 만들까요?", isPresented: $confirmRebuild) {
                 Button("다시 만들기") { queue.summarizeNow(day, rebuild: true) }
                 Button("취소", role: .cancel) {}
@@ -61,12 +69,15 @@ struct DaySummaryCard: View {
             Spacer()
             if queue.summarizingDay == key {
                 ProgressView().controlSize(.small)
-            } else if DaySummarizer.status == .ready {
+            } else {
                 Menu {
-                    Button { queue.summarizeNow(day) } label: { Label("지금 요약", systemImage: "sparkles") }
-                    if sum != nil {
-                        Button { confirmRebuild = true } label: { Label("처음부터 다시 만들기", systemImage: "arrow.clockwise") }
+                    if DaySummarizer.status == .ready {
+                        Button { queue.summarizeNow(day) } label: { Label("지금 요약", systemImage: "sparkles") }
+                        if sum != nil {
+                            Button { confirmRebuild = true } label: { Label("요약 처음부터 다시 만들기", systemImage: "arrow.clockwise") }
+                        }
                     }
+                    Button { confirmRetranscribe = true } label: { Label("이 날 다시 받아쓰기", systemImage: "waveform") }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.mgFg2)
                         .frame(width: 36, height: 30).contentShape(Rectangle())

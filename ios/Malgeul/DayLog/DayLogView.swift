@@ -216,7 +216,7 @@ struct DayLogView: View {
                         .buttonStyle(WebButtonStyle(kind: .ghost))
                 }
             }
-            Text("받아쓰기는 이 아이폰 안에서만 해요. 처음 한 번 애플 한국어 음성 모델과 화자 구분 모델을 내려받아요.")
+            Text("받아쓰기는 이 아이폰 안에서만 해요. 처음 한 번 음성 인식 모델(약 40MB)과 화자 구분 모델을 내려받아요(내 녹음은 보내지 않아요).")
                 .font(.system(size: 12)).foregroundStyle(Color.mgFg3)
             if store.overCapWarning {
                 Text("저장 공간 상한을 넘었어요. 받아쓰기 전 조각은 지우지 않으니 충전해서 처리하거나 설정에서 상한을 늘려 주세요.")

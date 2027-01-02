@@ -12,6 +12,7 @@
 		1A0000000000000000000079 /* MalgeulWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000070 /* MalgeulWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		1A0000000000000000000051 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000052 /* FluidAudio */; };
 		1A00000000000000000000A0 /* FluidAudio in Frameworks (Mac) */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000A1 /* FluidAudio */; };
+		1A00000000000000000000B1 /* TinyASR in Frameworks */ = {isa = PBXBuildFile; productRef = 1A00000000000000000000B2 /* TinyASR */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -53,6 +54,8 @@
 				DayLog/DaySummary.swift,
 				DayLog/DaySummarizer.swift,
 				DayLog/DaySummaryView.swift,
+				DayLog/DayASR.swift,
+				DayLog/DayASRLogic.swift,
 			);
 			target = 1A00000000000000000000AA /* MalgeulMac */;
 		};
@@ -155,6 +158,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1A0000000000000000000051 /* FluidAudio in Frameworks */,
+				1A00000000000000000000B1 /* TinyASR in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -295,6 +299,7 @@
 			name = Malgeul;
 			packageProductDependencies = (
 				1A0000000000000000000052 /* FluidAudio */,
+				1A00000000000000000000B2 /* TinyASR */,
 			);
 			productName = Malgeul;
 			productReference = 1A0000000000000000000001 /* Malgeul.app */;
@@ -429,6 +434,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				1A0000000000000000000050 /* XCRemoteSwiftPackageReference "FluidAudio" */,
+				1A00000000000000000000B0 /* XCLocalSwiftPackageReference "Packages/TinyASR" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1A0000000000000000000005 /* Products */;
@@ -1042,6 +1048,13 @@
 		};
 /* End XCRemoteSwiftPackageReference section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		1A00000000000000000000B0 /* XCLocalSwiftPackageReference "Packages/TinyASR" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/TinyASR;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		1A0000000000000000000052 /* FluidAudio */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1052,6 +1065,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 1A0000000000000000000050 /* XCRemoteSwiftPackageReference "FluidAudio" */;
 			productName = FluidAudio;
+		};
+		1A00000000000000000000B2 /* TinyASR */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1A00000000000000000000B0 /* XCLocalSwiftPackageReference "Packages/TinyASR" */;
+			productName = TinyASR;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -29,7 +29,8 @@ MAC_EXCLUDE = ["Core/LiveRecording.swift", "Core/MalgeulAppShortcutsProvider.swi
                "DayLog/DayJobQueue.swift", "DayLog/DayLogPolicy.swift", "DayLog/DayLogSettingsView.swift", "DayLog/DayLogStore.swift",
                "DayLog/DayLogView.swift", "DayLog/DayRecorder.swift", "DayLog/DaySensors.swift",
                "DayLog/DayTranscript.swift", "DayLog/DayChunkDetailView.swift",
-               "DayLog/DaySummary.swift", "DayLog/DaySummarizer.swift", "DayLog/DaySummaryView.swift"]
+               "DayLog/DaySummary.swift", "DayLog/DaySummarizer.swift", "DayLog/DaySummaryView.swift",
+               "DayLog/DayASR.swift", "DayLog/DayASRLogic.swift"]
 MAC_EXCLUDE_LINES = "".join(f"\t\t\t\t{f},\n" for f in MAC_EXCLUDE)
 
 common_target = lambda extra: "\n".join(f"\t\t\t\t{k} = {v};" for k, v in extra.items())
@@ -264,6 +265,7 @@ pbx = f"""// !$*UTF8*$!
 \t\t{I(0x79)} /* MalgeulWidget.appex in Embed Foundation Extensions */ = {{isa = PBXBuildFile; fileRef = {I(0x70)} /* MalgeulWidget.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};
 \t\t{I(0x51)} /* FluidAudio in Frameworks */ = {{isa = PBXBuildFile; productRef = {I(0x52)} /* FluidAudio */; }};
 \t\t{I(0xA0)} /* FluidAudio in Frameworks (Mac) */ = {{isa = PBXBuildFile; productRef = {I(0xA1)} /* FluidAudio */; }};
+\t\t{I(0xB1)} /* TinyASR in Frameworks */ = {{isa = PBXBuildFile; productRef = {I(0xB2)} /* TinyASR */; }};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -385,7 +387,7 @@ pbx = f"""// !$*UTF8*$!
 /* End PBXTargetDependency section */
 
 /* Begin PBXFrameworksBuildPhase section */
-{phase(I(0x03), "PBXFrameworksBuildPhase", "Frameworks", f"\t\t\t\t{I(0x51)} /* FluidAudio in Frameworks */,\n")}
+{phase(I(0x03), "PBXFrameworksBuildPhase", "Frameworks", f"\t\t\t\t{I(0x51)} /* FluidAudio in Frameworks */,\n\t\t\t\t{I(0xB1)} /* TinyASR in Frameworks */,\n")}
 {phase(I(0xA8), "PBXFrameworksBuildPhase", "Frameworks", f"\t\t\t\t{I(0xA0)} /* FluidAudio in Frameworks (Mac) */,\n")}
 {phase(I(0x23), "PBXFrameworksBuildPhase", "Frameworks")}
 {phase(I(0x63), "PBXFrameworksBuildPhase", "Frameworks")}
@@ -492,6 +494,7 @@ pbx = f"""// !$*UTF8*$!
 \t\t\tname = Malgeul;
 \t\t\tpackageProductDependencies = (
 \t\t\t\t{I(0x52)} /* FluidAudio */,
+\t\t\t\t{I(0xB2)} /* TinyASR */,
 \t\t\t);
 \t\t\tproductName = Malgeul;
 \t\t\tproductReference = {I(0x01)} /* Malgeul.app */;
@@ -626,6 +629,7 @@ pbx = f"""// !$*UTF8*$!
 \t\t\tminimizedProjectReferenceProxies = 1;
 \t\t\tpackageReferences = (
 \t\t\t\t{I(0x50)} /* XCRemoteSwiftPackageReference "FluidAudio" */,
+\t\t\t\t{I(0xB0)} /* XCLocalSwiftPackageReference "Packages/TinyASR" */,
 \t\t\t);
 \t\t\tpreferredProjectObjectVersion = 77;
 \t\t\tproductRefGroup = {I(0x05)} /* Products */;
@@ -754,6 +758,13 @@ pbx = f"""// !$*UTF8*$!
 \t\t}};
 /* End XCRemoteSwiftPackageReference section */
 
+/* Begin XCLocalSwiftPackageReference section */
+\t\t{I(0xB0)} /* XCLocalSwiftPackageReference "Packages/TinyASR" */ = {{
+\t\t\tisa = XCLocalSwiftPackageReference;
+\t\t\trelativePath = Packages/TinyASR;
+\t\t}};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 \t\t{I(0x52)} /* FluidAudio */ = {{
 \t\t\tisa = XCSwiftPackageProductDependency;
@@ -764,6 +775,11 @@ pbx = f"""// !$*UTF8*$!
 \t\t\tisa = XCSwiftPackageProductDependency;
 \t\t\tpackage = {I(0x50)} /* XCRemoteSwiftPackageReference "FluidAudio" */;
 \t\t\tproductName = FluidAudio;
+\t\t}};
+\t\t{I(0xB2)} /* TinyASR */ = {{
+\t\t\tisa = XCSwiftPackageProductDependency;
+\t\t\tpackage = {I(0xB0)} /* XCLocalSwiftPackageReference "Packages/TinyASR" */;
+\t\t\tproductName = TinyASR;
 \t\t}};
 /* End XCSwiftPackageProductDependency section */
 \t}};

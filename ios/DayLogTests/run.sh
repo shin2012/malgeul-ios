@@ -6,5 +6,5 @@ if command -v swiftc >/dev/null; then S=$(command -v swiftc); else
   S="${SWIFTC:-$(ls -d ~/.local/swift/*/usr/bin 2>/dev/null | head -1)/swiftc}"
 fi
 OUT="${TMPDIR:-/tmp}/malgeul-daylog-tests"
-"$S" Malgeul/DayLog/DayLogPolicy.swift Malgeul/DayLog/DayTranscript.swift Malgeul/DayLog/DaySummary.swift Malgeul/OnDevice/Aligner.swift DayLogTests/main.swift -o "$OUT"
+"$S" Malgeul/DayLog/DayLogPolicy.swift Malgeul/DayLog/DayTranscript.swift Malgeul/DayLog/DaySummary.swift Malgeul/DayLog/DayASRLogic.swift Malgeul/OnDevice/Aligner.swift DayLogTests/main.swift -o "$OUT"
 "$OUT"
