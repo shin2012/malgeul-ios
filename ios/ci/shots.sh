@@ -60,10 +60,11 @@ for name, seconds in [('서비스 운영 점검 녹음', 8), ('외부에서 가�
 PY
   # tinyasr 점검: 맥 음성 합성으로 한국어 문장을 만들어 앱 Documents에 넣음
   if [[ " ${SCREENS[*]} " == *" asrtest "* ]]; then
-    V=$(say -v '?' | awk '/ko_KR/ {print $1; exit}')
+    say -v '?' | grep -i ko_KR || true
+    V=$(say -v '?' | grep ko_KR | head -1 | sed -E 's/ +ko_KR.*//')
     echo "voice: ${V:-없음}"
     say ${V:+-v "$V"} -o /tmp/asrtest.aiff "안녕하세요. 오늘 회의는 오후 세 시에 시작합니다. 김민수 씨가 예산표를 금요일까지 정리하기로 했습니다."
-    afconvert -f m4af -d aac -c 1 /tmp/asrtest.aiff "$DATA/Documents/asrtest.m4a" && ls -la "$DATA/Documents/asrtest.m4a"
+    afconvert -f m4af -d aac -c 1 /tmp/asrtest.aiff "$DATA/Documents/asrtest.m4a" && ls -la "$DATA/Documents/asrtest.m4a" && afinfo "$DATA/Documents/asrtest.m4a" | grep -i duration
   fi
   first=1
   for s in "${SCREENS[@]}"; do

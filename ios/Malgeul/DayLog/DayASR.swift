@@ -130,6 +130,11 @@ extension DayASR {
                 try await DayASRModels.ensure { _ in }
                 note("models ok \(Int(Date().timeIntervalSince(t0)))s")
                 let url = docs.appending(path: "asrtest.m4a")
+                if let r = try? PCMReader(url: url) {
+                    var n = 0, peak: Float = 0
+                    while let c = r.next() { n += c.count; peak = max(peak, c.map { abs($0) }.max() ?? 0) }
+                    note("pcm \(n) samples (\(n / 16000)s) peak \(peak) err \(r.error ?? "-")")
+                }
                 let words = try await DayASR.shared.transcribe(url: url, duration: AudioTools.duration(url) ?? 10, context: "김민수") { _ in }
                 note("words \(words.count) \(Int(Date().timeIntervalSince(t0)))s")
                 note("TEXT " + Aligner.align(words: words, turns: []).map(\.text).joined(separator: " / "))
