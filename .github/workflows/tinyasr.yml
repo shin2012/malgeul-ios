@@ -21,13 +21,17 @@ jobs:
       - name: Rust
         run: |
           command -v rustup || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          source "$HOME/.cargo/env"
+          [ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
       - name: 빌드
         env:
           REF: ${{ inputs.ref }}
         run: |
-          source "$HOME/.cargo/env"
+          cargo --version
           bash ios/ci/build_tinyasr.sh "$REF" "$RUNNER_TEMP/out"
       - name: 릴리스
         env:
