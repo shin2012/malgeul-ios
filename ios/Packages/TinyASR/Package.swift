@@ -5,7 +5,7 @@ import PackageDescription
 // CTinyASR 바이너리는 .github/workflows/tinyasr.yml이 빌드해 릴리스에 올리고 아래 주소·체크섬을 갱신한다.
 let package = Package(
     name: "TinyASR",
-    platforms: [.iOS(.v18), .macOS(.v14)],
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "TinyASR", targets: ["TinyASR"])],
     targets: [
         .binaryTarget(
