@@ -58,6 +58,13 @@ for name, seconds in [('서비스 운영 점검 녹음', 8), ('외부에서 가�
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
         w.writeframes(b'\0\0' * 16000 * seconds)
 PY
+  # tinyasr 점검: 맥 음성 합성으로 한국어 문장을 만들어 앱 Documents에 넣음
+  if [[ " ${SCREENS[*]} " == *" asrtest "* ]]; then
+    V=$(say -v '?' | awk '/ko_KR/ {print $1; exit}')
+    echo "voice: ${V:-없음}"
+    say ${V:+-v "$V"} -o /tmp/asrtest.aiff "안녕하세요. 오늘 회의는 오후 세 시에 시작합니다. 김민수 씨가 예산표를 금요일까지 정리하기로 했습니다."
+    afconvert -f m4af -d aac -c 1 /tmp/asrtest.aiff "$DATA/Documents/asrtest.m4a" && ls -la "$DATA/Documents/asrtest.m4a"
+  fi
   first=1
   for s in "${SCREENS[@]}"; do
     # 잠금 화면 점검(live·real): 이름 끝이 dark면 다크 모드, 아니면 주간 모드
@@ -71,6 +78,10 @@ PY
     xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE" "${ARGS[@]}" -screen "$s" >/dev/null
     if [ $first = 1 ]; then sleep 15; first=0; else sleep 7; fi
     [ "$s" = uploadtest ] && sleep 30
+    if [ "$s" = asrtest ]; then
+      for i in $(seq 1 40); do grep -q '^done' "$DATA/Documents/asrtest.txt" 2>/dev/null && break; sleep 5; done
+      echo "----- asrtest ($NAME)"; cat "$DATA/Documents/asrtest.txt" 2>/dev/null || echo "결과 없음"
+    fi
     xcrun simctl io "$UDID" screenshot "$OUT/${NAME}-${s}.png" >/dev/null 2>&1 && echo "shot $NAME $s"
     if xcrun simctl spawn "$UDID" launchctl list | grep -q "$BUNDLE"; then echo "alive $NAME $s"; else echo "CRASHED $NAME $s"; fi
   done

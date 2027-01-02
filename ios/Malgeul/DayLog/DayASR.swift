@@ -115,6 +115,31 @@ actor DayASR {
     }
 }
 
+#if DEBUG
+extension DayASR {
+    /// CI 점검(-screen asrtest): Documents/asrtest.m4a → 모델 내려받기 + 받아쓰기 → Documents/asrtest.txt
+    @MainActor static func selfTest() {
+        Task.detached {
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let out = docs.appending(path: "asrtest.txt")
+            var log = ""
+            func note(_ s: String) { log += s + "\n"; try? log.write(to: out, atomically: true, encoding: .utf8) }
+            let t0 = Date()
+            do {
+                note("version \(TinyASRModel.version)")
+                try await DayASRModels.ensure { _ in }
+                note("models ok \(Int(Date().timeIntervalSince(t0)))s")
+                let url = docs.appending(path: "asrtest.m4a")
+                let words = try await DayASR.shared.transcribe(url: url, duration: AudioTools.duration(url) ?? 10, context: "김민수") { _ in }
+                note("words \(words.count) \(Int(Date().timeIntervalSince(t0)))s")
+                note("TEXT " + Aligner.align(words: words, turns: []).map(\.text).joined(separator: " / "))
+            } catch { note("ERROR \(error.localizedDescription)") }
+            note("done")
+        }
+    }
+}
+#endif
+
 /// 오디오 파일 → 16kHz 모노 float 조각 (10초씩)
 final class PCMReader: @unchecked Sendable {
     private let file: AVAudioFile

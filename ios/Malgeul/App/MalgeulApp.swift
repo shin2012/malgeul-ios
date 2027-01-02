@@ -49,6 +49,7 @@ enum DebugRoute {
         case "day": r.showDayLog = true
         #if os(iOS)
         case "daydemo", "daydetail", "daysearch": DayLogStore.shared.seedDemo(); r.showDayLog = true
+        case "asrtest": DayASR.selfTest()
         #endif
         case "login": AppConfig.shared.signOut(); r.showLogin = true
         case "uploadtest":
