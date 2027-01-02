@@ -10,8 +10,8 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "CTinyASR",
-            url: "https://example.invalid/CTinyASR.xcframework.zip",
-            checksum: "0000000000000000000000000000000000000000000000000000000000000000"
+            url: "https://github.com/shin2012/malgeul-ios/releases/download/tinyasr-82df8aaa266b/CTinyASR.xcframework.zip",
+            checksum: "866f89a93aaaa30a5590f686e475cd9af4db9a48a56288977983e7bef61c3476"
         ),
         .target(name: "TinyASR", dependencies: ["CTinyASR"]),
     ]
