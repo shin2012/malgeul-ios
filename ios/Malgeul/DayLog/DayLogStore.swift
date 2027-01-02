@@ -372,9 +372,13 @@ final class DayLogStore: ObservableObject {
                                 speakers: ["나"], firstRef: DayLineRef(chunkID: "demo-1030.m4a", line: 0), topic: "파일 이름 정리",
                                 summary: ["자료 파일 이름을 바꿔 올리기로 함"],
                                 todos: [DayTodo(id: "demo-t1", text: "자료 파일 이름 바꿔 올리기", convID: "demo-1030.m4a#0", addedAt: .now)], createdAt: .now)
-        summaries = [dk: DaySummaryDay(day: dk, convs: [c0, c1],
+        // 화면 점검에서 '새 대화가 요약에 없음'이 뜨지 않게 실제 지문을 넣음
+        let live = conversations(on: base)
+        var demoConvs = [c0, c1]
+        for i in demoConvs.indices { if let l = live.first(where: { $0.id == demoConvs[i].id }) { demoConvs[i].signature = l.signature } }
+        summaries = [dk: DaySummaryDay(day: dk, convs: demoConvs,
                                        digest: DayDigest(overview: "오전에 김OO와 목요일 발표 자료를 맞춰 봤어요. 발표 시각을 정했고 자료 파일 정리가 남았어요.",
-                                                         signature: "demo", createdAt: .now))]
+                                                         signature: DaySummaryLogic.digestSignature(live), createdAt: .now))]
         events = [DayEvent(at: base.addingTimeInterval(-60), kind: .start),
                   DayEvent(at: base.addingTimeInterval(4000), kind: .pause, reason: .quiet),
                   DayEvent(at: base.addingTimeInterval(4300), kind: .resume, reason: .quiet)]
